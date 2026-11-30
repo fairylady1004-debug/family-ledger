@@ -498,7 +498,7 @@ function prevCard(m){
   }
   const pn=(S.notes||{})[p];
   if(pn)h+=`<div style="margin-top:10px;background:#f7f8fb;border-radius:10px;padding:10px"><div class="muted">📝 ${pm}월 메모</div><div style="white-space:pre-wrap">${esc(pn)}</div></div>`;
-  h+=`<label class="l" style="margin-top:12px">📝 ${Number(m.slice(5))}월 메모 (특이사항·다음 달에 볼 것)</label><textarea id="noteThis" style="height:70px;font-family:inherit;font-size:15px;font-weight:600" placeholder="예: 자녀2 학원비 인상, 12월 보험 갱신">${esc((S.notes||{})[m]||'')}</textarea>`;
+  h+=`<label class="l" style="margin-top:12px">📝 ${Number(m.slice(5))}월 메모 (특이사항·다음 달에 볼 것)</label><textarea id="noteThis" style="height:70px;font-family:inherit;font-size:15px;font-weight:600" placeholder="예: 자녀2 학원비 인상, 12월 보험 갱신">${esc((S.notes||{})[m]||'')}</textarea><div id="noteSaved" class="muted" style="font-size:13px;text-align:right;margin-top:4px">저장 버튼 없이 쓰는 대로 자동 저장돼요</div>`;
   return h+`</div>`;
 }
 
@@ -689,7 +689,7 @@ const bind={
   },
   cal(){
     $$('[data-day]').forEach(b=>b.onclick=()=>{selDay=+b.dataset.day;render()});
-    const nt=$('#noteThis');if(nt)nt.oninput=()=>{S.notes=S.notes||{};S.notes[month]=nt.value;save()};
+    const nt=$('#noteThis');if(nt)nt.oninput=()=>{S.notes=S.notes||{};S.notes[month]=nt.value;save();const ns=$('#noteSaved');ns.innerHTML='<b class="green">✓ 저장됐어요</b>'};
     $$('[data-carry]').forEach(b=>b.onclick=()=>{
       const id=b.dataset.carry,cur=carryOf(id,month);
       const v=prompt(accBy(id).name+' 이월금을 얼마로 할까요? (남은 돈을 다른 데로 옮겼으면 0)',String(cur));
