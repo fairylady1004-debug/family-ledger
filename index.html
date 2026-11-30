@@ -368,10 +368,9 @@ function homeView(){
     <div class="muted">예산 ${won(budget)} 중 ${budget?Math.round(spent/budget*100):0}% 사용</div>`;
   const daysLeft=isCur?lastDay(month)-td+1:0;
   if(isCur&&budget-spent>0)h+=`<div class="notice" style="margin:10px 0 0">이번 달 <b>${daysLeft}일</b> 남았어요. 하루 <b class="orange">${won(Math.floor((budget-spent)/daysLeft/100)*100)}</b>씩 쓰면 딱 맞아요.</div>`;
-  const daily=o.filter(t=>t.pay), cash=sum(daily.filter(t=>t.pay==='cash')), chk=sum(daily.filter(t=>t.pay==='check')), crd=sum(daily.filter(isCardPay));
+  const daily=o.filter(t=>t.pay), cash=sum(daily.filter(isCashPay)), crd=sum(daily.filter(isCardPay));
   if(daily.length)h+=`<div style="margin-top:10px;padding-top:10px;border-top:1px solid #eef1f5"><div class="muted">매일 적은 지출은 이렇게 냈어요</div>
-    <div class="row" style="margin-top:4px"><span>💵 현금</span><b>${won(cash)}</b></div>
-    <div class="row" style="margin-top:4px"><span>🏦 체크카드</span><b>${won(chk)}</b></div>
+    <div class="row" style="margin-top:4px"><span>💵 현금·체크</span><b>${won(cash)}</b></div>
     <div class="row" style="margin-top:4px"><span>💳 신용카드 <span class="muted">(다음 달 카드값으로 나감)</span></span><b>${won(crd)}</b></div></div>`;
   h+=`</div>`;
   h+=`<div class="card"><h2>이번 달 쓸 돈은 어디서?</h2>`;
@@ -402,7 +401,7 @@ function homeView(){
   if(!recent.length)h+=`<div class="muted">아직 기록이 없어요.</div>`;
   recent.forEach(t=>{
     h+=`<div class="it"><div><div class="t">${esc(t.cat)} ${t.memo?'· '+esc(t.memo):''}</div>
-      <div class="s">${Number(t.date.slice(5,7))}/${Number(t.date.slice(8))} · ${accName(t.acc)}${t.pay?' · '+(isCardPay(t)?'💳 ':t.pay==='cash'?'💵 ':'🏦 ')+esc(payName(t)):''}</div></div>
+      <div class="s">${Number(t.date.slice(5,7))}/${Number(t.date.slice(8))} · ${accName(t.acc)}${t.pay?' · '+(isCardPay(t)?'💳 ':'💵 ')+esc(payName(t)):''}</div></div>
       <div style="display:flex;align-items:center"><b class="${t.type==='in'||t.type==='save'?'green':''}">${t.type==='in'?'+':t.type==='save'?'저축 ':''}${won(t.amount)}</b><button class="x" data-del="${t.id}">✕</button></div></div>`;
   });
   return h+`</div></div>`;
@@ -411,9 +410,12 @@ function homeView(){
 /* ---------- 입력 ---------- */
 const accChips=()=>S.accounts.map(x=>`<button class="chip" data-acc="${x.id}" style="border-color:${x.color};${F.acc===x.id?`background:${x.color};color:#fff`:`color:${x.color}`}">${esc(x.name)}</button>`).join('');
 let F={type:'out',acc:'food',cat:'장보기',amount:'',date:'',memo:'',pay:'cash'};
-const payOpts=()=>[{id:'cash',name:'현금'},{id:'check',name:'체크카드'}].concat(S.schedule.filter(s=>s.kind==='card').map(s=>({id:s.id,name:s.name})));
-const payName=t=>!t.pay?'':t.pay==='cash'?'현금':t.pay==='check'?'체크카드':((S.schedule.find(s=>s.id===t.pay)||{}).name||'카드');
-const isCardPay=t=>t.pay&&t.pay!=='cash'&&t.pay!=='check';
+// 결제 수단: 현금·체크(통장에서 바로 나감) / 신용카드(어느 카드인지 고름, 모르면 'credit')
+const cardList=()=>S.schedule.filter(s=>s.kind==='card');
+const isCashPay=t=>t.pay==='cash'||t.pay==='check';
+const isCardPay=t=>!!t.pay&&!isCashPay(t);
+const payName=t=>!t.pay?'':isCashPay(t)?'현금·체크':t.pay==='credit'?'신용카드':((S.schedule.find(s=>s.id===t.pay)||{}).name||'신용카드');
+let lastCard='credit';
 function addView(){
   if(!F.date||mk(F.date)!==month)F.date=month===mk(todayStr())?todayStr():month+'-01';
   const inCats=['월급','기타수입'];
@@ -428,7 +430,9 @@ function addView(){
   }else{
     h+=`<label class="l">어느 통장?</label><div class="chips">${accChips()}</div>`;
     h+=`<label class="l">무엇에?</label><div class="chips">${a.cats.map(c=>`<button class="chip" data-cat="${esc(c)}" style="border-color:${a.color};${F.cat===c?`background:${a.color};color:#fff`:`color:${a.color}`}">${esc(c)}</button>`).join('')}</div>`;
-    h+=`<label class="l">어떻게 냈어요?</label><div class="chips">${payOpts().map(p=>`<button class="chip ${F.pay===p.id?'on':''}" data-paym="${p.id}">${p.id==='cash'?'💵 ':p.id==='check'?'🏦 ':'💳 '}${esc(p.name)}</button>`).join('')}</div>`;
+    const card=isCardPay({pay:F.pay});
+    h+=`<label class="l">어떻게 냈어요?</label><div class="seg" style="margin:6px 0 10px"><button data-paym="cash" class="${card?'':'on'}">💵 현금·체크</button><button data-paym="card" class="${card?'on':''}">💳 신용카드</button></div>`;
+    if(card&&cardList().length)h+=`<label class="l">어느 카드?</label><div class="chips">${cardList().map(c=>`<button class="chip ${F.pay===c.id?'on':''}" data-card="${c.id}">${esc(c.name)}</button>`).join('')}<button class="chip ${F.pay==='credit'?'on':''}" data-card="credit">기타 카드</button></div>`;
     if(isCardPay({pay:F.pay}))h+=`<div class="muted" style="margin:-4px 0 10px">신용카드로 쓴 돈은 오늘 지출로 바로 잡히고, 다음 달 카드값 날에는 <b>여기 안 적은 금액만</b> 채우면 돼요.</div>`;
   }
   h+=`<label class="l">금액</label><input id="amt" inputmode="numeric" placeholder="0" value="${F.amount?Number(F.amount).toLocaleString('ko-KR'):''}">
@@ -631,7 +635,8 @@ const bind={
     $$('[data-type]').forEach(b=>b.onclick=()=>{keep();F.type=b.dataset.type;F.cat=F.type==='in'?'월급':'';if(F.type==='in')F.acc='free';render()});
     $$('[data-acc]').forEach(b=>b.onclick=()=>{keep();F.acc=b.dataset.acc;render()});
     $$('[data-cat]').forEach(b=>b.onclick=()=>{keep();F.cat=b.dataset.cat;render()});
-    $$('[data-paym]').forEach(b=>b.onclick=()=>{keep();F.pay=b.dataset.paym;render()});
+    $$('[data-paym]').forEach(b=>b.onclick=()=>{keep();F.pay=b.dataset.paym==='cash'?'cash':(cardList().some(c=>c.id===lastCard)?lastCard:(cardList()[0]||{id:'credit'}).id);render()});
+    $$('[data-card]').forEach(b=>b.onclick=()=>{keep();F.pay=lastCard=b.dataset.card;render()});
     $('#amt').oninput=e=>{const n=num(e.target.value);e.target.value=n?n.toLocaleString('ko-KR'):''};
     $$('[data-q]').forEach(b=>b.onclick=()=>{const q=+b.dataset.q,n=q?num($('#amt').value)+q:0;$('#amt').value=n?n.toLocaleString('ko-KR'):''});
     $('#saveTx').onclick=()=>{
