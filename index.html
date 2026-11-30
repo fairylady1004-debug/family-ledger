@@ -169,7 +169,7 @@ const ACCOUNTS=[
 const clone=o=>JSON.parse(JSON.stringify(o));
 function defaults(){
   return {
-    v:5,
+    v:6,
     accounts:clone(ACCOUNTS),
     // 매달 나가는 날짜 (kind: spend=지출, save=저축, card=카드값)
     schedule:[], // 내 납부 일정은 설정 → 백업 되살리기로 붙여 넣음 (공개 코드에 개인 정보 넣지 않음)
@@ -179,10 +179,11 @@ function defaults(){
 }
 // 예전(통장 4개) 기록을 새 통장 구조로 옮김
 function migrate(d){
-  if(!d||d.v>=5)return d;
-  if(d.v===4)return fixV4(d);
-  if(d.v===3)return fixV4(fixV3(d));
-  if(d.v===2)return fixV4(fixV3(fixV2(d)));
+  if(!d||d.v>=6)return d;
+  if(d.v===5)return fixV5(d);
+  if(d.v===4)return fixV5(fixV4(d));
+  if(d.v===3)return fixV5(fixV4(fixV3(d)));
+  if(d.v===2)return fixV5(fixV4(fixV3(fixV2(d))));
   const old={};(d.accounts||[]).forEach(a=>old[a.id]=a.budget);
   d.accounts=clone(ACCOUNTS);
   ['food','event'].forEach(id=>{if(old[id]!=null)d.accounts.find(a=>a.id===id).budget=old[id]});
@@ -210,7 +211,7 @@ function migrate(d){
     if(t.type==='save'){t.acc='save';if(!['적금','부가세적금','주니적금'].includes(t.cat))t.cat='적금'}
     else if(t.type==='out')[t.acc,t.cat]=map(t.acc,t.cat,t.memo);
   });
-  d.v=3;return fixV4(fixV3(d));
+  d.v=3;return fixV5(fixV4(fixV3(d)));
 }
 // v2에서 자녀 용돈을 E/S용돈으로 잘못 옮긴 것 바로잡기 (E용돈=본인, S용돈=남편)
 function fixV2(d){
@@ -252,6 +253,11 @@ function fixV4(d){
   (d.schedule||[]).forEach(s=>{mv(s);(s.splits||[]).forEach(mv);mv(s.rest)});
   (d.tx||[]).forEach(mv);
   d.v=5;return d;
+}
+// v5 → v6: 적금 날짜·금액 변경 (5일 15만 → 20일 10만)
+function fixV5(d){
+  (d.schedule||[]).forEach(s=>{if(s.kind==='save'&&s.name==='적금'&&s.day===5){s.day=20;s.amount=100000}});
+  d.v=6;return d;
 }
 let S;
 try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
@@ -433,7 +439,7 @@ function homeView(){
   recent.forEach(t=>{
     h+=`<div class="it"><div><div class="t">${esc(t.cat)} ${t.memo?'· '+esc(t.memo):''}</div>
       <div class="s">${Number(t.date.slice(5,7))}/${Number(t.date.slice(8))} · ${accName(t.acc)}${t.pay?' · '+(isCardPay(t)?'💳 ':'💵 ')+esc(payName(t)):''}</div></div>
-      <div style="display:flex;align-items:center"><b class="${t.type==='in'||t.type==='save'?'green':''}">${t.type==='in'?'+':t.type==='save'?'저축 ':''}${won(t.amount)}</b><button class="x" data-del="${t.id}">✕</button></div></div>`;
+      <div style="display:flex;align-items:center"><b class="${t.type==='in'||t.type==='save'?'green':''}">${t.type==='in'?'+':t.type==='save'?'저축 ':''}${won(t.amount)}</b><button class="x" data-edit="${t.id}" title="고치기">✏️</button><button class="x" data-del="${t.id}">✕</button></div></div>`;
   });
   return h+`</div></div>`;
 }
@@ -447,13 +453,19 @@ const isCashPay=t=>t.pay==='cash'||t.pay==='check';
 const isCardPay=t=>!!t.pay&&!isCashPay(t);
 const payName=t=>!t.pay?'':isCashPay(t)?'현금·체크':t.pay==='credit'?'신용카드':((S.schedule.find(s=>s.id===t.pay)||{}).name||'신용카드');
 let lastCard='credit';
+// 기록 고치기: 입력 화면에 그 기록을 불러옴
+function startEdit(id){
+  const t=S.tx.find(x=>x.id===id);if(!t)return;
+  F={type:t.type,acc:t.acc,cat:t.cat,amount:t.amount,date:t.date,memo:t.memo||'',pay:t.pay||'cash',editId:t.id,back:tab};
+  tab='add';window.scrollTo(0,0);render();
+}
 function addView(){
   if(!F.date||mk(F.date)!==month)F.date=month===mk(todayStr())?todayStr():month+'-01';
   const inCats=['월급','기타수입'];
   if(F.type==='in'&&!inCats.includes(F.cat))F.cat='기타수입';
   const a=accBy(F.acc);
-  if(F.type==='out'&&!a.cats.includes(F.cat))F.cat=a.cats[0]||'';
-  let h=`<div class="card"><div class="seg"><button data-type="out" class="${F.type==='out'?'on':''}">지출</button><button data-type="in" class="${F.type==='in'?'on':''}">수입</button></div>`;
+  if(F.type!=='in'&&!a.cats.includes(F.cat))F.cat=a.cats[0]||'';
+  let h=(F.editId?`<div class="notice">✏️ <b>기록 고치는 중</b> — 고친 뒤 <b>수정 저장</b>을 누르세요.</div>`:'')+`<div class="card"><div class="seg"><button data-type="out" class="${F.type==='out'?'on':''}">지출</button><button data-type="in" class="${F.type==='in'?'on':''}">수입</button></div>`;
   if(F.type==='in'){
     h+=`<label class="l">무슨 돈?</label><div class="chips">${inCats.map(c=>`<button class="chip ${F.cat===c?'on':''}" data-cat="${c}">${c}</button>`).join('')}</div>`;
     if(F.cat==='월급')h+=`<div class="notice" style="margin:0 0 10px">20일 월급은 <b>다음 달 생활비</b>로 계산돼요.</div>`;
@@ -462,15 +474,15 @@ function addView(){
     h+=`<label class="l">어느 통장?</label><div class="chips">${accChips()}</div>`;
     h+=`<label class="l">무엇에?</label><div class="chips">${a.cats.map(c=>`<button class="chip" data-cat="${esc(c)}" style="border-color:${a.color};${F.cat===c?`background:${a.color};color:#fff`:`color:${a.color}`}">${esc(c)}</button>`).join('')}</div>`;
     const card=isCardPay({pay:F.pay});
-    h+=`<label class="l">어떻게 냈어요?</label><div class="seg" style="margin:6px 0 10px"><button data-paym="cash" class="${card?'':'on'}">💵 현금·체크</button><button data-paym="card" class="${card?'on':''}">💳 신용카드</button></div>`;
-    if(card&&cardList().length)h+=`<label class="l">어느 카드?</label><div class="chips">${cardList().map(c=>`<button class="chip ${F.pay===c.id?'on':''}" data-card="${c.id}">${esc(c.name)}</button>`).join('')}<button class="chip ${F.pay==='credit'?'on':''}" data-card="credit">기타 카드</button></div>`;
-    if(isCardPay({pay:F.pay}))h+=`<div class="muted" style="margin:-4px 0 10px">신용카드로 쓴 돈은 오늘 지출로 바로 잡히고, 다음 달 카드값 날에는 <b>여기 안 적은 금액만</b> 채우면 돼요.</div>`;
+    if(F.type!=='save')h+=`<label class="l">어떻게 냈어요?</label><div class="seg" style="margin:6px 0 10px"><button data-paym="cash" class="${card?'':'on'}">💵 현금·체크</button><button data-paym="card" class="${card?'on':''}">💳 신용카드</button></div>`;
+    if(F.type!=='save'&&card&&cardList().length)h+=`<label class="l">어느 카드?</label><div class="chips">${cardList().map(c=>`<button class="chip ${F.pay===c.id?'on':''}" data-card="${c.id}">${esc(c.name)}</button>`).join('')}<button class="chip ${F.pay==='credit'?'on':''}" data-card="credit">기타 카드</button></div>`;
+    if(F.type!=='save'&&isCardPay({pay:F.pay}))h+=`<div class="muted" style="margin:-4px 0 10px">신용카드로 쓴 돈은 오늘 지출로 바로 잡히고, 다음 달 카드값 날에는 <b>여기 안 적은 금액만</b> 채우면 돼요.</div>`;
   }
   h+=`<label class="l">금액</label><input id="amt" inputmode="numeric" placeholder="0" value="${F.amount?Number(F.amount).toLocaleString('ko-KR'):''}">
     <div class="quick"><button data-q="10000">+1만</button><button data-q="50000">+5만</button><button data-q="100000">+10만</button><button data-q="0">지우기</button></div>
     <div class="grid2" style="margin-top:8px"><div><label class="l">날짜</label><input id="date" type="date" value="${F.date}"></div>
     <div><label class="l">메모 (선택)</label><input id="memo" value="${esc(F.memo)}" placeholder="예: 마트"></div></div>
-    <button class="btn" id="saveTx">저장하기</button></div>`;
+    ${F.editId?`<div class="grid2" style="margin-top:12px"><button class="btn ghost" id="cancelEdit" style="margin:0">취소</button><button class="btn" id="saveTx" style="margin:0">수정 저장</button></div>`:`<button class="btn" id="saveTx">저장하기</button>`}</div>`;
   return h;
 }
 
@@ -570,7 +582,7 @@ function calView(){
   h+=`<div class="card"><h2>${mm}월 ${selDay}일${selDay===S.payday?' · 💰 월급날':''}</h2>`;
   if(L.length)h+=L.map(s=>schRow(s,month,false)).join('');
   const daily=dt.filter(t=>!t.sch);
-  if(daily.length)h+=`<div style="font-weight:800;color:var(--navy);margin-top:10px">이날 쓴 돈 ${won(sum(daily))}</div>`+daily.map(t=>`<div class="row muted" style="padding:3px 0"><span>${esc(t.cat)}${t.memo?' · '+esc(t.memo):''}${t.pay?' · '+esc(payName(t)):''}</span><b style="color:var(--text)">${won(t.amount)}</b></div>`).join('');
+  if(daily.length)h+=`<div style="font-weight:800;color:var(--navy);margin-top:10px">이날 쓴 돈 ${won(sum(daily))}</div>`+daily.map(t=>`<div class="row muted" style="padding:3px 0"><span>${esc(t.cat)}${t.memo?' · '+esc(t.memo):''}${t.pay?' · '+esc(payName(t)):''}</span><span style="display:flex;align-items:center"><b style="color:var(--text)">${won(t.amount)}</b><button class="x" data-edit="${t.id}" title="고치기">✏️</button></span></div>`).join('');
   if(!L.length&&!daily.length)h+=`<div class="muted">이날은 기록이 없어요.</div>`;
   h+=`<button class="btn ghost" id="addOnDay" style="margin-top:10px">이날 지출 적기</button></div>`;
 
@@ -655,6 +667,19 @@ function goalView(){
 }
 
 /* ---------- 설정 ---------- */
+let editSch=null;
+// 매달 나가는 날짜 한 줄을 고치는 칸
+function schEditForm(s){
+  const accOpts=S.accounts.map(a=>`<option value="${a.id}" ${a.id===s.acc?'selected':''}>${esc(a.name)}</option>`).join('');
+  const catOpts=accBy(s.acc).cats.map(c=>`<option ${c===s.cat?'selected':''}>${esc(c)}</option>`).join('');
+  return `<div class="set-acc" style="border-color:var(--orange);background:var(--orange-soft)">
+    <b style="color:var(--navy)">✏️ 고치기</b>
+    <div class="grid2"><div><label class="l">날짜(일)</label><input id="eday" inputmode="numeric" value="${s.day}"></div><div><label class="l">이름</label><input id="ename" value="${esc(s.name)}"></div></div>
+    <label class="l">종류</label><select id="ekind"><option value="spend" ${s.kind==='spend'?'selected':''}>지출</option><option value="save" ${s.kind==='save'?'selected':''}>저축(적금)</option><option value="card" ${s.kind==='card'?'selected':''}>카드값 (나눠 적기)</option></select>
+    <div class="grid2 ${s.kind==='card'?'hidden':''}" id="eaccrow" style="margin-top:8px"><select id="eacc">${accOpts}</select><select id="ecat">${catOpts}</select></div>
+    <label class="l">금액 (모르면 비워 두기)</label><input id="eamt" inputmode="numeric" value="${fmt(s.amount)}">
+    <div class="grid2" style="margin-top:10px"><button class="btn ghost" id="ecancel" style="margin:0">취소</button><button class="btn" id="esave" style="margin:0">저장</button></div></div>`;
+}
 function setView(){
   let h='';
   if(S.sample)h+=`<div class="card"><h2>예시 지우기</h2><div class="muted">지금 들어 있는 예시 기록과 예시 목표를 모두 지우고, 실제로 쓰기 시작해요. (통장 예산과 고정비는 남아요)</div><button class="btn" id="clearSample">예시 지우고 시작하기</button></div>`;
@@ -666,7 +691,7 @@ function setView(){
   h+=`<div class="row"><b>합계</b><b id="budSum">${won(totalBudget())}</b></div><button class="btn navy" id="saveBud">예산 저장</button></div>`;
   h+=`<div class="card"><h2>이월</h2><label style="display:flex;align-items:center;gap:10px;font-weight:800"><input type="checkbox" id="carryOn" style="width:24px;height:24px" ${S.carryOn===false?'':'checked'}> 지난달 남은 돈·넘친 돈을 다음 달로 넘기기</label><div class="muted" style="margin-top:6px">끄면 매달 목표 금액으로 새로 시작해요.</div></div>`;
   h+=`<div class="card"><h2>매달 나가는 날짜</h2><div class="muted">달력과 '챙길 납부'에 나와요. 금액을 비워 두면 낼 때 넣으면 되고, 한 번 넣으면 다음 달부터 기억해요.</div><div class="list">`;
-  [...S.schedule].sort((a,b)=>a.day-b.day).forEach(s=>h+=`<div class="it"><div><div class="t">${s.day}일 ${esc(s.name)}<span class="tag ${s.kind}">${KIND[s.kind]}</span></div><div class="s">${s.kind!=='card'?accName(s.acc,'통장')+' · '+esc(s.cat):'나눠 적기: '+ensureSplit(s).splits.map(p=>esc(p.cat)).join(', ')+' / 나머지 '+esc(s.rest.cat)}</div></div><div style="display:flex;align-items:center"><b>${s.amount?man(s.amount):'-'}</b><button class="x" data-sdel="${s.id}">✕</button></div></div>`);
+  [...S.schedule].sort((a,b)=>a.day-b.day).forEach(s=>h+=s.id===editSch?schEditForm(s):`<div class="it"><div><div class="t">${s.day}일 ${esc(s.name)}<span class="tag ${s.kind}">${KIND[s.kind]}</span></div><div class="s">${s.kind!=='card'?accName(s.acc,'통장')+' · '+esc(s.cat):'나눠 적기: '+ensureSplit(s).splits.map(p=>esc(p.cat)).join(', ')+' / 나머지 '+esc(s.rest.cat)}</div></div><div style="display:flex;align-items:center"><b>${s.amount?man(s.amount):'-'}</b><button class="x" data-sedit="${s.id}" title="고치기">✏️</button><button class="x" data-sdel="${s.id}">✕</button></div></div>`);
   h+=`</div><div style="border-top:2px solid var(--line);margin-top:10px;padding-top:6px"><b style="color:var(--navy)">새로 추가</b>
     <div class="grid2"><div><label class="l">날짜(일)</label><input id="sday" inputmode="numeric" placeholder="예: 15"></div><div><label class="l">이름</label><input id="sname" placeholder="예: 자동차보험"></div></div>
     <label class="l">종류</label><select id="skind"><option value="spend">지출</option><option value="save">저축(적금)</option><option value="card">카드값 (나눠 적기)</option></select>
@@ -685,10 +710,12 @@ const num=s=>Number(String(s).replace(/[^0-9]/g,''))||0;
 const bind={
   home(){
     bindSch(month);
+    $$('[data-edit]').forEach(b=>b.onclick=()=>startEdit(b.dataset.edit));
     $$('[data-del]').forEach(b=>b.onclick=()=>{if(!confirm('이 기록을 지울까요?'))return;const t=S.tx.find(x=>x.id===b.dataset.del);if(t&&t.sch&&S.paid[mk(t.date)]){const pm=S.paid[mk(t.date)],rest=pids(mk(t.date),t.sch).filter(x=>x!==t.id);if(rest.length)pm[t.sch]=rest;else delete pm[t.sch]}S.tx=S.tx.filter(x=>x.id!==b.dataset.del);save();render()});
   },
   cal(){
     $$('[data-day]').forEach(b=>b.onclick=()=>{selDay=+b.dataset.day;render()});
+    $$('[data-edit]').forEach(b=>b.onclick=()=>startEdit(b.dataset.edit));
     const nt=$('#noteThis');if(nt)nt.oninput=()=>{S.notes=S.notes||{};S.notes[month]=nt.value;save();const ns=$('#noteSaved');ns.innerHTML='<b class="green">✓ 저장됐어요</b>'};
     $$('[data-carry]').forEach(b=>b.onclick=()=>{
       const id=b.dataset.carry,cur=carryOf(id,month);
@@ -708,11 +735,19 @@ const bind={
     $$('[data-card]').forEach(b=>b.onclick=()=>{keep();F.pay=lastCard=b.dataset.card;render()});
     $('#amt').oninput=e=>{const n=num(e.target.value);e.target.value=n?n.toLocaleString('ko-KR'):''};
     $$('[data-q]').forEach(b=>b.onclick=()=>{const q=+b.dataset.q,n=q?num($('#amt').value)+q:0;$('#amt').value=n?n.toLocaleString('ko-KR'):''});
+    const ce=$('#cancelEdit');if(ce)ce.onclick=()=>{const back=F.back||'home';F={type:'out',acc:F.acc,cat:F.cat,amount:'',date:'',memo:'',pay:F.pay};tab=back;render()};
     $('#saveTx').onclick=()=>{
       keep();
       if(!F.amount)return toast('금액을 넣어 주세요');
       if(!F.date)return toast('날짜를 골라 주세요');
       const acc=F.type==='in'&&F.cat==='월급'?'life':F.acc;
+      if(F.editId){ // 고치기
+        const t=S.tx.find(x=>x.id===F.editId);
+        if(t){Object.assign(t,{date:F.date,type:F.type,acc,cat:F.cat,amount:F.amount,memo:F.memo});if(F.type==='out')t.pay=F.pay;else delete t.pay}
+        save();toast('고쳤어요');
+        const back=F.back||'home';F={type:'out',acc:F.acc,cat:F.cat,amount:'',date:'',memo:'',pay:F.pay};
+        tab=back;if(mk(t?t.date:month)!==month)month=mk(t.date);render();return;
+      }
       const t={id:uid(),date:F.date,type:F.type,acc,cat:F.cat,amount:F.amount,memo:F.memo};
       if(F.type==='out')t.pay=F.pay; // 결제 수단은 다음 입력 때도 그대로 유지
       S.tx.push(t);
@@ -748,12 +783,28 @@ const bind={
       S.schedule.push(ensureSplit({id:uid(),day,name,kind,acc:kind==='card'?'life':$('#sacc').value,cat:kind!=='card'?$('#scat').value:'기타',amount:num($('#samt').value)}));
       save();toast(day+'일 '+name+' 추가했어요');render();
     };
+    $$('[data-sedit]').forEach(b=>b.onclick=()=>{editSch=b.dataset.sedit;render();const f=$('#esave');if(f)f.scrollIntoView({block:'center'})});
+    if(editSch&&$('#esave')){
+      const s=S.schedule.find(x=>x.id===editSch);
+      const fillE=()=>{$('#ecat').innerHTML=accBy($('#eacc').value).cats.map(c=>`<option>${esc(c)}</option>`).join('')};
+      $('#eacc').onchange=fillE;
+      $('#ekind').onchange=()=>{const k=$('#ekind').value;$('#eaccrow').classList.toggle('hidden',k==='card');if(k==='save'){$('#eacc').value='save';fillE()}};
+      $('#eamt').oninput=e=>{const n=num(e.target.value);e.target.value=fmt(n)};
+      $('#ecancel').onclick=()=>{editSch=null;render()};
+      $('#esave').onclick=()=>{
+        const day=num($('#eday').value),name=$('#ename').value.trim(),kind=$('#ekind').value;
+        if(!day||day>31||!name)return toast('날짜(1~31)와 이름을 넣어 주세요');
+        Object.assign(s,{day,name,kind,amount:num($('#eamt').value)});
+        if(kind!=='card'){s.acc=$('#eacc').value;s.cat=$('#ecat').value}else ensureSplit(s);
+        editSch=null;save();toast(day+'일 '+name+' 고쳤어요');render();
+      };
+    }
     $$('[data-sdel]').forEach(b=>b.onclick=()=>{if(confirm('이 날짜를 뺄까요? (이미 적힌 기록은 남아요)')){S.schedule=S.schedule.filter(s=>s.id!==b.dataset.sdel);save();render()}});
     $('#bcopy').onclick=async()=>{const txt='우리집가계부백업:'+JSON.stringify(S);try{await navigator.clipboard.writeText(txt);toast('복사했어요. 카톡에 붙여 넣으세요')}catch(e){$('#btext').value=txt;$('#btext').select();toast('아래 칸 글을 길게 눌러 복사하세요')}};
     $('#brestore').onclick=()=>{let t=$('#btext').value.trim();if(!t)return toast('백업 내용을 붙여 넣어 주세요');t=t.replace(/^우리집가계부백업:/,'');try{const d=JSON.parse(t);if(!d.accounts||!d.tx)throw 0;if(!confirm('지금 기록을 백업 내용으로 바꿀까요?'))return;if(!d.startDate)d.startDate=todayStr();S=migrate(d);save();toast('되살렸어요');tab='cal';render()}catch(e){toast('백업 내용이 올바르지 않아요')}};
   }
 };
-$('#nav').onclick=e=>{const b=e.target.closest('button');if(!b)return;tab=b.dataset.tab;window.scrollTo(0,0);render()};
+$('#nav').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(F.editId){F.editId=null;F.amount='';F.memo=''}editSch=null;tab=b.dataset.tab;window.scrollTo(0,0);render()};
 $('#prevM').onclick=()=>{month=shiftM(month,-1);render()};
 $('#nextM').onclick=()=>{month=shiftM(month,1);render()};
 render();
