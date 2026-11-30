@@ -146,10 +146,11 @@ const CARD_SPLIT={
 };
 // 통장(봉투) 목록 — color: 화면에서 통장마다 다른 색, flex: 하루 쓸 돈을 계산할 통장
 const ACCOUNTS=[
-  {id:'life',name:'생활비',budget:800000,color:'#1d4ed8',flex:1,cats:['생활용품','보험','공과금','교육비','기타']},
+  {id:'life',name:'생활비',budget:800000,color:'#1d4ed8',flex:1,cats:['생활용품','공과금','교육비','기타']},
   {id:'food',name:'식비',budget:1000000,color:'#ea580c',flex:1,cats:['장보기','외식·배달','간식·카페']},
   {id:'club',name:'모임회비',budget:150000,color:'#9333ea',flex:1,cats:['모임회비','사회생활']},
   {id:'phone',name:'통신비',budget:120000,color:'#0891b2',cats:['통신비']},
+  {id:'ins',name:'보험료',budget:250000,color:'#831843',cats:['보험료']},
   {id:'cloth',name:'의류비',budget:200000,color:'#db2777',flex:1,cats:['내 옷','아이 옷','남편 옷']},
   {id:'allowE',name:'E용돈',budget:150000,color:'#16a34a',cats:['E용돈']},
   {id:'allowS',name:'S용돈',budget:100000,color:'#65a30d',cats:['S용돈']},
@@ -168,7 +169,7 @@ const ACCOUNTS=[
 const clone=o=>JSON.parse(JSON.stringify(o));
 function defaults(){
   return {
-    v:4,
+    v:5,
     accounts:clone(ACCOUNTS),
     // 매달 나가는 날짜 (kind: spend=지출, save=저축, card=카드값)
     schedule:[], // 내 납부 일정은 설정 → 백업 되살리기로 붙여 넣음 (공개 코드에 개인 정보 넣지 않음)
@@ -178,9 +179,10 @@ function defaults(){
 }
 // 예전(통장 4개) 기록을 새 통장 구조로 옮김
 function migrate(d){
-  if(!d||d.v>=4)return d;
-  if(d.v===3)return fixV3(d);
-  if(d.v===2)return fixV3(fixV2(d));
+  if(!d||d.v>=5)return d;
+  if(d.v===4)return fixV4(d);
+  if(d.v===3)return fixV4(fixV3(d));
+  if(d.v===2)return fixV4(fixV3(fixV2(d)));
   const old={};(d.accounts||[]).forEach(a=>old[a.id]=a.budget);
   d.accounts=clone(ACCOUNTS);
   ['food','event'].forEach(id=>{if(old[id]!=null)d.accounts.find(a=>a.id===id).budget=old[id]});
@@ -208,7 +210,7 @@ function migrate(d){
     if(t.type==='save'){t.acc='save';if(!['적금','부가세적금','주니적금'].includes(t.cat))t.cat='적금'}
     else if(t.type==='out')[t.acc,t.cat]=map(t.acc,t.cat,t.memo);
   });
-  d.v=3;return fixV3(d);
+  d.v=3;return fixV4(fixV3(d));
 }
 // v2에서 자녀 용돈을 E/S용돈으로 잘못 옮긴 것 바로잡기 (E용돈=본인, S용돈=남편)
 function fixV2(d){
@@ -241,6 +243,15 @@ function fixV3(d){
   (d.schedule||[]).forEach(s=>{[s.acc,s.cat]=map(s.acc,s.cat)});
   (d.tx||[]).forEach(t=>{[t.acc,t.cat]=map(t.acc,t.cat)});
   d.v=4;return d;
+}
+// v4 → v5: 보험료 통장 추가, 생활비의 보험을 보험료로
+function fixV4(d){
+  if(!d.accounts.some(a=>a.id==='ins')){const i=d.accounts.findIndex(a=>a.id==='phone');d.accounts.splice(i<0?d.accounts.length:i+1,0,clone(ACCOUNTS.find(a=>a.id==='ins')))}
+  const life=d.accounts.find(a=>a.id==='life');if(life)life.cats=life.cats.filter(c=>c!=='보험');
+  const mv=o=>{if(o&&o.acc==='life'&&o.cat==='보험'){o.acc='ins';o.cat='보험료'}};
+  (d.schedule||[]).forEach(s=>{mv(s);(s.splits||[]).forEach(mv);mv(s.rest)});
+  (d.tx||[]).forEach(mv);
+  d.v=5;return d;
 }
 let S;
 try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
@@ -517,7 +528,7 @@ function calView(){
       <div><div class="muted">쓴 돈</div><div style="font-size:17px;font-weight:900">${man(spent)}</div></div>
       <div><div class="muted">잔액</div><div style="font-size:21px;font-weight:900" class="${bal<0?'red':'green'}">${man(bal)}</div></div>
     </div>
-    ${carryT||extraT?`<div class="muted" style="text-align:center;margin-top:6px">잔액에 지난달 이월 <b class="${carryT<0?'red':'green'}">${sgn(carryT)}</b>${extraT?` · 기타수입 <b class="orange">+${man(extraT)}</b>`:''} 포함</div>`:''}
+    ${carryT||extraT?`<div class="muted" style="text-align:center;margin-top:6px">잔액에 ${carryT?`지난달 이월 <b class="${carryT<0?'red':'green'}">${sgn(carryT)}</b>`:''}${carryT&&extraT?' · ':''}${extraT?`기타수입 <b class="orange">+${man(extraT)}</b>`:''} 포함</div>`:''}
     <div class="bar ${spent>budget?'over':''}" style="height:16px"><i style="width:${Math.min(100,budget?spent/budget*100:0)}%"></i></div>`;
   if(isCur){
     const pace=Math.round(budget*td/n), diff=spent-pace, left=n-td+1;
