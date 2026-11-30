@@ -146,7 +146,7 @@ const CARD_SPLIT={
 };
 // 통장(봉투) 목록 — color: 화면에서 통장마다 다른 색, flex: 하루 쓸 돈을 계산할 통장
 const ACCOUNTS=[
-  {id:'life',name:'생활비',budget:800000,color:'#1d4ed8',flex:1,cats:['생활용품','보험','공과금','교육비','남편 용돈','기타']},
+  {id:'life',name:'생활비',budget:800000,color:'#1d4ed8',flex:1,cats:['생활용품','보험','공과금','교육비','자녀1 용돈','자녀2 용돈','기타']},
   {id:'food',name:'식비',budget:1000000,color:'#ea580c',flex:1,cats:['장보기','외식·배달','간식·카페']},
   {id:'club',name:'모임회비',budget:150000,color:'#9333ea',flex:1,cats:['모임회비','사회생활']},
   {id:'phone',name:'통신비',budget:120000,color:'#0891b2',cats:['통신비']},
@@ -163,7 +163,7 @@ const ACCOUNTS=[
 const clone=o=>JSON.parse(JSON.stringify(o));
 function defaults(){
   return {
-    v:2,
+    v:3,
     accounts:clone(ACCOUNTS),
     // 매달 나가는 날짜 (kind: spend=지출, save=저축, card=카드값)
     schedule:[], // 내 납부 일정은 설정 → 백업 되살리기로 붙여 넣음 (공개 코드에 개인 정보 넣지 않음)
@@ -173,7 +173,8 @@ function defaults(){
 }
 // 예전(통장 4개) 기록을 새 통장 구조로 옮김
 function migrate(d){
-  if(!d||d.v>=2)return d;
+  if(!d||d.v>=3)return d;
+  if(d.v===2)return fixV2(d);
   const old={};(d.accounts||[]).forEach(a=>old[a.id]=a.budget);
   d.accounts=clone(ACCOUNTS);
   ['food','event'].forEach(id=>{if(old[id]!=null)d.accounts.find(a=>a.id===id).budget=old[id]});
@@ -184,9 +185,9 @@ function migrate(d){
       if(cat==='회비')return ['club','모임회비'];
       if(cat==='모임·사회생활')return ['club','사회생활'];
       if(cat==='통신비')return ['phone','통신비'];
-      if(cat==='용돈-자녀1')return ['allowE','E용돈'];
-      if(cat==='용돈-자녀2')return ['allowS','S용돈'];
-      if(cat==='용돈-남편')return ['life','남편 용돈'];
+      if(cat==='용돈-자녀1')return ['life','자녀1 용돈'];
+      if(cat==='용돈-자녀2')return ['life','자녀2 용돈'];
+      if(cat==='용돈-남편')return ['allowS','S용돈'];
     }
     if(acc==='free'&&cat==='의류')return ['cloth','내 옷'];
     return [acc,cat];
@@ -194,8 +195,6 @@ function migrate(d){
   (d.schedule||[]).forEach(s=>{
     if(s.kind==='save'){s.acc='save';s.cat=['적금','부가세적금','주니적금'].includes(s.name)?s.name:'적금'}
     else [s.acc,s.cat]=map(s.acc,s.cat,s.name);
-    if(s.name==='자녀1 용돈')s.name='E용돈';
-    if(s.name==='자녀2 용돈')s.name='S용돈';
     (s.splits||[]).forEach(p=>[p.acc,p.cat]=map(p.acc,p.cat));
     if(s.rest)[s.rest.acc,s.rest.cat]=map(s.rest.acc,s.rest.cat);
   });
@@ -203,7 +202,22 @@ function migrate(d){
     if(t.type==='save'){t.acc='save';if(!['적금','부가세적금','주니적금'].includes(t.cat))t.cat='적금'}
     else if(t.type==='out')[t.acc,t.cat]=map(t.acc,t.cat,t.memo);
   });
-  d.v=2;return d;
+  d.v=3;return d;
+}
+// v2에서 자녀 용돈을 E/S용돈으로 잘못 옮긴 것 바로잡기 (E용돈=본인, S용돈=남편)
+function fixV2(d){
+  const life=d.accounts.find(a=>a.id==='life');
+  if(life){life.cats=life.cats.filter(c=>c!=='남편 용돈');['자녀1 용돈','자녀2 용돈'].forEach(c=>{if(!life.cats.includes(c))life.cats.splice(Math.max(0,life.cats.length-1),0,c)})}
+  const moved={};
+  (d.schedule||[]).forEach(s=>{
+    if(s.name==='E용돈'&&s.acc==='allowE'){s.name='자녀1 용돈';s.acc='life';s.cat='자녀1 용돈';moved[s.id]=s}
+    else if(s.name==='S용돈'&&s.acc==='allowS'){s.name='자녀2 용돈';s.acc='life';s.cat='자녀2 용돈';moved[s.id]=s}
+  });
+  (d.tx||[]).forEach(t=>{
+    if(t.sch&&moved[t.sch]){t.acc='life';t.cat=moved[t.sch].cat;t.memo=moved[t.sch].name}
+    else if(t.acc==='life'&&t.cat==='남편 용돈'){t.acc='allowS';t.cat='S용돈'}
+  });
+  d.v=3;return d;
 }
 let S;
 try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
