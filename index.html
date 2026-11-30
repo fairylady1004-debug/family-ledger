@@ -146,16 +146,21 @@ const CARD_SPLIT={
 };
 // 통장(봉투) 목록 — color: 화면에서 통장마다 다른 색, flex: 하루 쓸 돈을 계산할 통장
 const ACCOUNTS=[
-  {id:'life',name:'생활비',budget:800000,color:'#1d4ed8',flex:1,cats:['생활용품','보험','공과금','교육비','자녀1 용돈','자녀2 용돈','기타']},
+  {id:'life',name:'생활비',budget:800000,color:'#1d4ed8',flex:1,cats:['생활용품','보험','공과금','교육비','기타']},
   {id:'food',name:'식비',budget:1000000,color:'#ea580c',flex:1,cats:['장보기','외식·배달','간식·카페']},
   {id:'club',name:'모임회비',budget:150000,color:'#9333ea',flex:1,cats:['모임회비','사회생활']},
   {id:'phone',name:'통신비',budget:120000,color:'#0891b2',cats:['통신비']},
   {id:'cloth',name:'의류비',budget:200000,color:'#db2777',flex:1,cats:['내 옷','아이 옷','남편 옷']},
   {id:'allowE',name:'E용돈',budget:150000,color:'#16a34a',cats:['E용돈']},
   {id:'allowS',name:'S용돈',budget:100000,color:'#65a30d',cats:['S용돈']},
-  {id:'save',name:'적금',budget:450000,color:'#0f766e',cats:['적금','부가세적금','주니적금']},
+  {id:'kid1',name:'자녀1용돈',budget:150000,color:'#c026d3',cats:['자녀1용돈']},
+  {id:'kid2',name:'자녀2용돈',budget:100000,color:'#7c2d12',cats:['자녀2용돈']},
+  {id:'save',name:'적금',budget:350000,color:'#0f766e',cats:['적금','부가세적금']},
+  {id:'sub',name:'청약',budget:100000,color:'#0369a1',cats:['청약']},
+  {id:'jju',name:'쭈적금',budget:100000,color:'#be123c',cats:['쭈적금']},
   {id:'loan',name:'대출이자',budget:600000,color:'#475569',cats:['대출이자']},
   {id:'pl',name:'약대이자',budget:400000,color:'#4338ca',cats:['약대이자']},
+  {id:'tuition',name:'떠등록금',budget:300000,color:'#6d28d9',cats:['떠등록금']},
   {id:'parents',name:'효도용',budget:200000,color:'#b45309',cats:['효도용']},
   {id:'event',name:'경조사',budget:200000,color:'#dc2626',cats:['경조사비','선물']},
   {id:'free',name:'여유',budget:200000,color:'#a16207',flex:1,cats:['여행','기타']}
@@ -163,7 +168,7 @@ const ACCOUNTS=[
 const clone=o=>JSON.parse(JSON.stringify(o));
 function defaults(){
   return {
-    v:3,
+    v:4,
     accounts:clone(ACCOUNTS),
     // 매달 나가는 날짜 (kind: spend=지출, save=저축, card=카드값)
     schedule:[], // 내 납부 일정은 설정 → 백업 되살리기로 붙여 넣음 (공개 코드에 개인 정보 넣지 않음)
@@ -173,8 +178,9 @@ function defaults(){
 }
 // 예전(통장 4개) 기록을 새 통장 구조로 옮김
 function migrate(d){
-  if(!d||d.v>=3)return d;
-  if(d.v===2)return fixV2(d);
+  if(!d||d.v>=4)return d;
+  if(d.v===3)return fixV3(d);
+  if(d.v===2)return fixV3(fixV2(d));
   const old={};(d.accounts||[]).forEach(a=>old[a.id]=a.budget);
   d.accounts=clone(ACCOUNTS);
   ['food','event'].forEach(id=>{if(old[id]!=null)d.accounts.find(a=>a.id===id).budget=old[id]});
@@ -202,7 +208,7 @@ function migrate(d){
     if(t.type==='save'){t.acc='save';if(!['적금','부가세적금','주니적금'].includes(t.cat))t.cat='적금'}
     else if(t.type==='out')[t.acc,t.cat]=map(t.acc,t.cat,t.memo);
   });
-  d.v=3;return d;
+  d.v=3;return fixV3(d);
 }
 // v2에서 자녀 용돈을 E/S용돈으로 잘못 옮긴 것 바로잡기 (E용돈=본인, S용돈=남편)
 function fixV2(d){
@@ -218,6 +224,23 @@ function fixV2(d){
     else if(t.acc==='life'&&t.cat==='남편 용돈'){t.acc='allowS';t.cat='S용돈'}
   });
   d.v=3;return d;
+}
+// v3 → v4: 자녀1·2 용돈, 청약, 쭈적금, 떠등록금을 각각 통장으로
+function fixV3(d){
+  const add=(id,afterId)=>{if(d.accounts.some(a=>a.id===id))return;const a=clone(ACCOUNTS.find(x=>x.id===id));const i=d.accounts.findIndex(x=>x.id===afterId);d.accounts.splice(i<0?d.accounts.length:i+1,0,a)};
+  add('kid1','allowS');add('kid2','kid1');add('sub','save');add('jju','sub');add('tuition','pl');
+  const life=d.accounts.find(a=>a.id==='life');if(life)life.cats=life.cats.filter(c=>c!=='자녀1 용돈'&&c!=='자녀2 용돈');
+  const sv=d.accounts.find(a=>a.id==='save');if(sv)sv.cats=sv.cats.filter(c=>c!=='주니적금');
+  const map=(acc,cat)=>{
+    if(acc==='life'&&cat==='자녀1 용돈')return ['kid1','자녀1용돈'];
+    if(acc==='life'&&cat==='자녀2 용돈')return ['kid2','자녀2용돈'];
+    if(acc==='life'&&cat==='교육비')return ['tuition','떠등록금'];
+    if(acc==='save'&&cat==='주니적금')return ['jju','쭈적금'];
+    return [acc,cat];
+  };
+  (d.schedule||[]).forEach(s=>{[s.acc,s.cat]=map(s.acc,s.cat)});
+  (d.tx||[]).forEach(t=>{[t.acc,t.cat]=map(t.acc,t.cat)});
+  d.v=4;return d;
 }
 let S;
 try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
