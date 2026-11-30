@@ -146,7 +146,7 @@ const CARD_SPLIT={
 };
 // 통장(봉투) 목록 — color: 화면에서 통장마다 다른 색, flex: 하루 쓸 돈을 계산할 통장
 const ACCOUNTS=[
-  {id:'life',name:'생활비',budget:800000,color:'#1d4ed8',flex:1,cats:['생활용품','공과금','교육비','기타']},
+  {id:'life',name:'생활비',budget:800000,color:'#1d4ed8',flex:1,cats:['생활용품','관리비','공과금','교육비','기부','기타']},
   {id:'food',name:'식비',budget:1000000,color:'#ea580c',flex:1,cats:['장보기','외식·배달','간식·카페']},
   {id:'club',name:'모임회비',budget:150000,color:'#9333ea',flex:1,cats:['모임회비','사회생활']},
   {id:'phone',name:'통신비',budget:120000,color:'#0891b2',cats:['통신비']},
@@ -156,7 +156,7 @@ const ACCOUNTS=[
   {id:'allowS',name:'S용돈',budget:100000,color:'#65a30d',cats:['S용돈']},
   {id:'kid1',name:'자녀1용돈',budget:150000,color:'#c026d3',cats:['자녀1용돈']},
   {id:'kid2',name:'자녀2용돈',budget:100000,color:'#7c2d12',cats:['자녀2용돈']},
-  {id:'save',name:'적금',budget:350000,color:'#0f766e',cats:['적금','부가세적금']},
+  {id:'save',name:'적금',budget:350000,color:'#0f766e',cats:['적금','부가세적금','MG저축']},
   {id:'sub',name:'청약',budget:100000,color:'#0369a1',cats:['청약']},
   {id:'jju',name:'쭈적금',budget:100000,color:'#be123c',cats:['쭈적금']},
   {id:'loan',name:'대출이자',budget:600000,color:'#475569',cats:['대출이자']},
@@ -258,6 +258,20 @@ function fixV4(d){
 function fixV5(d){
   (d.schedule||[]).forEach(s=>{if(s.kind==='save'&&s.name==='적금'&&s.day===5){s.day=20;s.amount=100000}});
   d.v=6;return d;
+}
+// 일정 추가 붙여넣기 (기록은 지우지 않음)
+// ops = {addCats:{통장id:[항목]}, update:[{name, set:{...}}], add:[{day,name,kind,acc,cat,amount}]}
+function mergeOps(d,ops){
+  const r={cats:0,upd:0,add:0,skip:0};const low=x=>String(x||'').toLowerCase().replace(/\s/g,'');
+  Object.entries(ops.addCats||{}).forEach(([id,cs])=>{const a=d.accounts.find(x=>x.id===id);if(a)cs.forEach(c=>{if(!a.cats.includes(c)){a.cats.splice(Math.max(0,a.cats.length-1),0,c);r.cats++}})});
+  (ops.update||[]).forEach(u=>{d.schedule.filter(x=>low(x.name)===low(u.name)).forEach(x=>{Object.assign(x,u.set);r.upd++})});
+  (ops.add||[]).forEach(a=>{
+    if(d.schedule.some(x=>low(x.name)===low(a.name)&&x.day===a.day)){r.skip++;return}
+    const o={id:uid(),day:a.day,name:a.name,kind:a.kind||'spend',acc:a.acc||'life',cat:a.cat||'기타',amount:a.amount||0};
+    if(o.kind==='card')Object.assign(o,clone(CARD_SPLIT.GEN));
+    d.schedule.push(o);r.add++;
+  });
+  return r;
 }
 let S;
 try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
@@ -685,7 +699,8 @@ function setView(){
   if(S.sample)h+=`<div class="card"><h2>예시 지우기</h2><div class="muted">지금 들어 있는 예시 기록과 예시 목표를 모두 지우고, 실제로 쓰기 시작해요. (통장 예산과 고정비는 남아요)</div><button class="btn" id="clearSample">예시 지우고 시작하기</button></div>`;
   h+=`<div class="card"><h2>통장별 한 달 예산</h2><div class="muted">매달 1일에 각 통장에 넣는 돈이에요. 항목은 쉼표(,)로 나눠 적어요.</div>`;
   S.accounts.forEach(a=>{
-    h+=`<div class="set-acc"><label class="l">${accName(a.id,'통장')} 예산</label><input inputmode="numeric" data-bud="${a.id}" value="${a.budget.toLocaleString('ko-KR')}">
+    const schSum=S.schedule.filter(x=>x.kind!=='card'&&x.acc===a.id).reduce((t,x)=>t+(x.amount||0),0), schN=S.schedule.filter(x=>x.kind!=='card'&&x.acc===a.id).length;
+    h+=`<div class="set-acc"><label class="l">${accName(a.id,'통장')} 예산</label>${schN?`<div class="muted" style="font-size:13px;margin:-2px 0 6px">매달 나가는 날짜 ${schN}건 합계 <b class="${schSum>a.budget?'red':''}">${won(schSum)}</b>${schSum>a.budget?' — 예산보다 많아요':''}</div>`:''}<input inputmode="numeric" data-bud="${a.id}" value="${a.budget.toLocaleString('ko-KR')}">
       <label class="l">항목</label><input data-cats="${a.id}" value="${esc(a.cats.join(', '))}" style="font-size:15px"></div>`;
   });
   h+=`<div class="row"><b>합계</b><b id="budSum">${won(totalBudget())}</b></div><button class="btn navy" id="saveBud">예산 저장</button></div>`;
@@ -697,6 +712,9 @@ function setView(){
     <label class="l">종류</label><select id="skind"><option value="spend">지출</option><option value="save">저축(적금)</option><option value="card">카드값 (나눠 적기)</option></select>
     <div class="grid2" id="sspend" style="margin-top:8px"><select id="sacc">${S.accounts.map(a=>`<option value="${a.id}">${esc(a.name)}</option>`).join('')}</select><select id="scat"></select></div>
     <input id="samt" inputmode="numeric" placeholder="금액 (모르면 비워 두기)" style="margin-top:8px"><button class="btn ghost" id="sadd">날짜 추가</button></div></div>`;
+  h+=`<div class="card"><h2>📥 일정 추가 붙여넣기</h2><div class="muted">받은 '일정 추가' 글을 붙여 넣고 <b>일정 추가하기</b>를 누르세요. 지금까지 적은 기록은 그대로 두고 매달 나가는 날짜만 고치고 더해요. 같은 이름·같은 날짜 일정은 두 번 들어가지 않아요.</div>
+    <textarea id="mtext" placeholder="여기에 '우리집가계부일정:'으로 시작하는 글을 붙여 넣으세요" style="margin-top:10px"></textarea>
+    <button class="btn" id="mmerge">일정 추가하기</button></div>`;
   h+=`<div class="card"><h2>백업</h2><div class="muted">기록은 이 폰에만 저장돼요. 한 달에 한 번 <b>복사</b>를 눌러 카톡 '나와의 채팅'에 붙여 넣어 두세요. 폰을 바꾸면 그 글을 아래 칸에 붙여 넣고 <b>되살리기</b>를 누르면 돼요.</div>
     <button class="btn navy" id="bcopy">백업 내용 복사</button>
     <textarea id="btext" placeholder="여기에 백업 내용을 붙여 넣으세요" style="margin-top:12px"></textarea>
@@ -801,6 +819,17 @@ const bind={
     }
     $$('[data-sdel]').forEach(b=>b.onclick=()=>{if(confirm('이 날짜를 뺄까요? (이미 적힌 기록은 남아요)')){S.schedule=S.schedule.filter(s=>s.id!==b.dataset.sdel);save();render()}});
     $('#bcopy').onclick=async()=>{const txt='우리집가계부백업:'+JSON.stringify(S);try{await navigator.clipboard.writeText(txt);toast('복사했어요. 카톡에 붙여 넣으세요')}catch(e){$('#btext').value=txt;$('#btext').select();toast('아래 칸 글을 길게 눌러 복사하세요')}};
+    $('#mmerge').onclick=()=>{
+      let t=$('#mtext').value.trim();if(!t)return toast('일정 글을 붙여 넣어 주세요');
+      if(/^우리집가계부백업:/.test(t))return toast('이 글은 백업이에요. 아래 백업 칸에 넣어 주세요');
+      t=t.replace(/^우리집가계부일정:/,'');
+      let ops;try{ops=JSON.parse(t)}catch(e){return toast('일정 글이 올바르지 않아요')}
+      const n=(ops.add||[]).length,u=(ops.update||[]).length;
+      if(!confirm(`일정 ${n}건을 더하고 ${u}건을 고칠까요?\n(지금까지 적은 기록은 그대로예요)`))return;
+      const r=mergeOps(S,ops);save();
+      alert(`완료!\n새로 더한 일정 ${r.add}건\n고친 일정 ${r.upd}건${r.skip?`\n이미 있어서 건너뛴 일정 ${r.skip}건`:''}`);
+      tab='cal';render();
+    };
     $('#brestore').onclick=()=>{let t=$('#btext').value.trim();if(!t)return toast('백업 내용을 붙여 넣어 주세요');t=t.replace(/^우리집가계부백업:/,'');try{const d=JSON.parse(t);if(!d.accounts||!d.tx)throw 0;if(!confirm('지금 기록을 백업 내용으로 바꿀까요?'))return;if(!d.startDate)d.startDate=todayStr();S=migrate(d);save();toast('되살렸어요');tab='cal';render()}catch(e){toast('백업 내용이 올바르지 않아요')}};
   }
 };
