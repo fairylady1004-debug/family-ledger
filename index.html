@@ -18,6 +18,12 @@
 body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,"Malgun Gothic","Apple SD Gothic Neo",sans-serif;font-weight:600;font-size:16px;padding-bottom:84px}
 header{background:var(--navy);color:#fff;padding:14px 16px 12px;position:sticky;top:0;z-index:5}
 header h1{margin:0;font-size:19px;font-weight:800}
+.topbal{margin-top:8px;background:#fff;color:var(--text);border-radius:12px;padding:8px 12px}
+.topbal .r1{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.topbal .lbl{font-size:13px;font-weight:800;color:var(--sub)}
+.topbal .amt{font-size:24px;font-weight:900;letter-spacing:-.5px}
+.topbal .sub{font-size:12.5px;font-weight:700;color:var(--sub)}
+.topbal .bar{height:8px;margin:5px 0 0}
 .monthbar{display:flex;align-items:center;justify-content:space-between;margin-top:8px}
 .monthbar button{background:var(--navy2);color:#fff;border:0;border-radius:10px;font-size:18px;font-weight:800;width:42px;height:38px}
 .monthbar .m{font-size:20px;font-weight:800}
@@ -114,6 +120,7 @@ nav button{font-size:12px}
     <div class="m" id="mLabel"></div>
     <button id="nextM" aria-label="다음달">›</button>
   </div>
+  <div class="topbal" id="topBal"></div>
 </header>
 <main id="view"></main>
 <nav id="nav">
@@ -388,6 +395,12 @@ function toast(msg){const t=document.getElementById('toast');t.textContent=msg;t
 
 function render(){
   carryMemo={};
+  // 맨 위 잔액 줄 (어느 화면에서나 보임)
+  {const av=totalAvail(month), sp=sum(outs(month)), bal=av-sp, isCur=month===mk(todayStr());
+   const left=isCur?lastDay(month)-new Date().getDate()+1:0;
+   document.getElementById('topBal').innerHTML=`<div class="r1"><span class="lbl">${Number(month.slice(5))}월 남은 예산</span><span class="amt ${bal<0?'red':'green'}">${won(bal)}</span></div>
+    <div class="bar ${sp>av?'over':''}"><i style="width:${Math.min(100,av>0?sp/av*100:0)}%"></i></div>
+    <div class="r1" style="margin-top:3px"><span class="sub">예산 ${man(av)} · 쓴 돈 ${man(sp)}</span><span class="sub">${isCur&&bal>0?`하루 <b class="orange">${man(Math.floor(bal/left/100)*100)}</b>까지`:bal<0?'<b class="red">예산 초과</b>':''}</span></div>`;}
   document.getElementById('mLabel').innerHTML=mName(month)+'<small>'+Number(month.slice(5))+'월 1일 ~ 말일</small>';
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.tab===tab));
   const v=document.getElementById('view');
@@ -510,7 +523,7 @@ function prevCard(m){
     h+=`<div class="row"><span style="font-weight:800">이월금 합계</span><b style="font-size:20px" class="${ct<0?'red':'green'}">${sgn(ct)}</b></div>
       <div class="chips" style="margin:8px 0 4px">${S.accounts.map(a=>{const c=carryOf(a.id,m);return c?`<button class="chip" data-carry="${a.id}" style="border-color:${a.color};color:${a.color};padding:6px 11px;font-size:14px">${esc(a.name)} <span class="${c<0?'red':''}">${sgn(c)}</span></button>`:''}).join('')||'<span class="muted">이월할 돈이 없어요</span>'}</div>
       <div class="muted" style="font-size:13px">통장마다 지난달 남은 돈(+)·넘친 돈(−)이 이번 달로 넘어와요. 남은 돈을 적금 등으로 옮겼으면 눌러서 금액을 고치세요.</div>`;
-  }else if(!started)h+=`<div class="muted">이번 달이 시작한 달이라 이월금은 다음 달부터 계산돼요.</div>`;
+  }
   // 자동 특이사항
   if(hasPrev){
     const notes=[];
@@ -566,18 +579,19 @@ function calView(){
   h+=`<div style="margin-top:12px">`;
   S.accounts.forEach(a=>{
     const s=sum(o.filter(t=>t.acc===a.id)), av=availOf(a.id,month), r=av-s;
-    h+=`<div style="display:flex;align-items:center;gap:8px;padding:5px 0"><span style="width:74px;font-weight:900;color:${a.color}">${esc(a.name)}</span>
-      <div class="bar ${s>av?'over':''}" style="flex:1;margin:0"><i style="width:${Math.min(100,av>0?s/av*100:(s?100:0))}%;background:${s>av?'var(--red)':a.color}"></i></div>
-      <b style="width:78px;text-align:right" class="${r<0?'red':''}">${man(r)}</b></div>`;
+    h+=`<div style="padding:7px 0;border-bottom:1px solid #eef1f5"><div style="display:flex;align-items:baseline;justify-content:space-between;gap:6px">
+      <span style="font-weight:900;color:${a.color};font-size:16px">${esc(a.name)}</span>
+      <span><b style="font-size:17px" class="${r<0?'red':''}">${r<0?'초과 '+man(-r):'남음 '+man(r)}</b> <span class="muted" style="font-size:13px">/ 예산 ${man(av)}</span></span></div>
+      <div class="bar ${s>av?'over':''}" style="margin:5px 0 0;height:9px"><i style="width:${Math.min(100,av>0?s/av*100:(s?100:0))}%;background:${s>av?'var(--red)':a.color}"></i></div></div>`;
   });
-  h+=`<div class="muted" style="text-align:right;font-size:12px">오른쪽 숫자 = 통장별 잔액</div></div></div>`;
+  h+=`<div class="muted" style="text-align:right;font-size:12px;margin-top:4px">막대 = 예산 중 쓴 만큼 · 예산은 설정에서 바꿔요</div></div></div>`;
 
   // 2) 적금·대출·카드
   h+=`<div class="card"><h2>이번 달 나가는 큰돈</h2><div class="grid2">
     ${tile('💰','적금',sv,'green')}${tile('🏦','대출이자',ln,'')}${tile('📄','약대이자',pl,'')}${tile('💳','카드값',cd,'')}</div></div>`;
 
   // 3) 달력: 칸마다 그날 쓴 돈 + 납부 점
-  h+=`<div class="card"><h2>${mm}월 달력</h2>
+  h+=`<div class="card"><div class="row"><h2 style="margin:0">${mm}월 달력</h2><span style="font-weight:900">남은 예산 <span class="${bal<0?'red':'green'}" style="font-size:18px">${man(bal)}</span></span></div><div style="height:8px"></div>
     <div class="legend" style="flex-wrap:wrap"><span><i style="background:var(--red)"></i>쓴 돈</span><span><i style="background:var(--green);border-radius:6px"></i>적금</span><span><i style="background:var(--navy);border-radius:6px"></i>대출·보험 등</span><span><i style="background:#9333ea;border-radius:6px"></i>카드</span></div>
     <div class="cal">`;
   ['일','월','화','수','목','금','토'].forEach((w,i)=>h+=`<div class="wd ${i===0?'sun':''}">${w}</div>`);
@@ -593,7 +607,9 @@ function calView(){
 
   // 4) 고른 날 자세히
   const L=byDay[selDay]||[], dt=o.filter(t=>+t.date.slice(8)===selDay);
-  h+=`<div class="card"><h2>${mm}월 ${selDay}일${selDay===S.payday?' · 💰 월급날':''}</h2>`;
+  const upTo=sum(o.filter(t=>+t.date.slice(8)<=selDay)), balDay=budget-upTo;
+  h+=`<div class="card"><h2>${mm}월 ${selDay}일${selDay===S.payday?' · 💰 월급날':''}</h2>
+    <div class="row" style="background:#f7f8fb;border-radius:10px;padding:8px 10px;margin-bottom:6px"><span class="muted">이날까지 쓴 돈 ${man(upTo)}</span><span style="font-weight:900">이날 기준 잔액 <span class="${balDay<0?'red':'green'}">${man(balDay)}</span></span></div>`;
   if(L.length)h+=L.map(s=>schRow(s,month,false)).join('');
   const daily=dt.filter(t=>!t.sch);
   if(daily.length)h+=`<div style="font-weight:800;color:var(--navy);margin-top:10px">이날 쓴 돈 ${won(sum(daily))}</div>`+daily.map(t=>`<div class="row muted" style="padding:3px 0"><span>${esc(t.cat)}${t.memo?' · '+esc(t.memo):''}${t.pay?' · '+esc(payName(t)):''}</span><span style="display:flex;align-items:center"><b style="color:var(--text)">${won(t.amount)}</b><button class="x" data-edit="${t.id}" title="고치기">✏️</button></span></div>`).join('');
