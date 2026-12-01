@@ -289,7 +289,7 @@ if(!S.startDate){S.startDate=todayStr();save()}
 (S.trackers||[]).forEach(t=>{if(t.type)return;t.type='in';const sc=S.schedule.find(x=>x.id===t.sch);
   if(sc){sc.kind='in';sc.cat='상환';S.tx.forEach(x=>{if(x.sch===sc.id){x.type='in';x.cat='상환'}})}save()});
 // 새 버전이 올라갔으면 한 번 새로 불러오기 (폰에 예전 화면이 남아 있지 않게)
-const APP_VER='2026-12-01-repay';
+const APP_VER='2026-12-01-repay2';
 (async()=>{try{const r=await fetch(location.pathname,{cache:'reload'});const m=(await r.text()).match(/APP_VER='([^']+)'/);
   if(m&&m[1]!==APP_VER&&sessionStorage.getItem('verTried')!==m[1]){sessionStorage.setItem('verTried',m[1]);location.reload()}}catch(e){}})();
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
@@ -378,7 +378,7 @@ function trStat(t,m){
 function trackerCard(m){
   const L=S.trackers||[], mm=Number(m.slice(5));
   let h=`<div class="card" style="border-left:6px solid var(--orange)"><h2>🤝 상환·적립 체크</h2>`;
-  if(!L.length)return h+`<div class="muted">설정 → <b>🤝 상환·적립 체크</b>에서 추가하면 몇 회차인지, 지금까지 얼마 갚았는지 여기 보여요.</div></div>`;
+  if(!L.length)return h+`<div style="font-size:15px">아직 넣은 게 없어요. 빌려준 돈을 매달 갚는 사람(예: 민정S·경희S)을 넣으면 <b>몇 회차인지, 지금까지 얼마 받았는지</b> 여기 보여요.</div><button class="btn" id="goTr">＋ 상환 넣으러 가기</button></div>`;
   L.forEach(t=>{const r=trStat(t,m), rin=t.type!=='save', sc=trSch(t), late=sc&&isLate(sc,m);
     const left=t.loan?t.loan-r.cum:null;
     h+=`<div style="padding:9px 0;border-bottom:1px solid #eef1f5">
@@ -637,8 +637,8 @@ function calView(){
 
   let h='';
   if(!S.schedule.length&&!S.tx.length)h+=`<div class="notice"><b>처음 오셨나요?</b><br>① <b>설정 → 백업</b> 칸에 '내 일정' 글을 붙여 넣고 <b>되살리기</b>를 누르면 납부 날짜가 한 번에 들어가요.<br>② <b>설정 → 통장별 한 달 예산</b>에서 실제 금액으로 바꿔 주세요.</div>`;
-  h+=prevCard(month);
   h+=trackerCard(month);
+  h+=prevCard(month);
   // 1) 목표 대비 잔액
   h+=`<div class="card" style="border:3px solid var(--navy)"><h2>${mm}월 남은 돈</h2>
     <div class="grid2" style="grid-template-columns:1fr 1fr 1fr;text-align:center">
@@ -854,6 +854,7 @@ const bind={
       if(v===null)return;const n=Number(String(v).replace(/[^0-9-]/g,''))||0;
       S.moneyFix=S.moneyFix||{};S.moneyFix[month]=n;save();toast('이월금을 고쳤어요');render();
     });
+    if($('#goTr'))$('#goTr').onclick=()=>{tab='set';render();$('#trCard').scrollIntoView({block:'start'});$('#tname').focus()};
     $('#addOnDay').onclick=()=>{F.type='out';F.date=month+'-'+pad(selDay);tab='add';window.scrollTo(0,0);render()};
     bindSch(month);
   },
