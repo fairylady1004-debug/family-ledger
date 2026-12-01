@@ -289,7 +289,7 @@ if(!S.startDate){S.startDate=todayStr();save()}
 (S.trackers||[]).forEach(t=>{if(t.type)return;t.type='in';const sc=S.schedule.find(x=>x.id===t.sch);
   if(sc){sc.kind='in';sc.cat='상환';S.tx.forEach(x=>{if(x.sch===sc.id){x.type='in';x.cat='상환'}})}save()});
 // 새 버전이 올라갔으면 한 번 새로 불러오기 (폰에 예전 화면이 남아 있지 않게)
-const APP_VER='2026-12-01-repay2';
+const APP_VER='2026-12-01-flow';
 (async()=>{try{const r=await fetch(location.pathname,{cache:'reload'});const m=(await r.text()).match(/APP_VER='([^']+)'/);
   if(m&&m[1]!==APP_VER&&sessionStorage.getItem('verTried')!==m[1]){sessionStorage.setItem('verTried',m[1]);location.reload()}}catch(e){}})();
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
@@ -621,6 +621,7 @@ function prevCard(m){
 /* ---------- 한눈에 (달력 + 목표 대비 잔액 + 적금·대출·카드) ---------- */
 let selDay=null, selMonth=null;
 const short=n=>{n=Math.round(n)||0;if(!n)return '';return n>=10000?(Math.round(n/1000)/10)+'만':Math.round(n/1000)+'천'};
+const fut0=(upto,n)=>upto<n;
 function calView(){
   const y=+month.slice(0,4), mm=+month.slice(5), first=new Date(y,mm-1,1).getDay(), n=lastDay(month);
   const isCur=month===mk(todayStr()), td=new Date().getDate(), past=month<mk(todayStr());
@@ -697,18 +698,35 @@ function calView(){
   h+=`<button class="btn ghost" id="addOnDay" style="margin-top:10px">이날 지출 적기</button></div>`;
 
   // 5) 날짜별 잔액 흐름
+  // 한 달 전체: 지난 날은 실제, 앞으로 올 날은 예정(회색)으로 — 적으면 그날 칸이 채워짐
   const upto=isCur?td:past?n:0;
-  if(upto){
-    h+=`<div class="card"><h2>날짜별 잔액 흐름</h2><div class="row muted" style="font-size:13px;border-bottom:2px solid var(--line);padding-bottom:4px"><span style="width:44px">날짜</span><span style="flex:1">나간 것</span><span style="width:70px;text-align:right">쓴 돈</span><span style="width:78px;text-align:right">잔액</span></div>`;
+  {
+    h+=`<div class="card"><h2>날짜별 잔액 흐름</h2><div class="muted" style="font-size:13px;margin:-4px 0 6px">검정 = 실제로 적은 것 · <span style="color:#9aa3b2">회색 = 앞으로 나갈(들어올) 예정</span></div>
+      <div class="row muted" style="font-size:13px;border-bottom:2px solid var(--line);padding-bottom:4px"><span style="width:40px">날짜</span><span style="flex:1">내용</span><span style="width:66px;text-align:right">쓴 돈</span><span style="width:74px;text-align:right">잔액</span></div>`;
     let run=carryT;
-    for(let d=1;d<=upto;d++){
-      const sp=dayOut(d), gi=dayIn(d);run+=gi-sp;
-      const names=(byDay[d]||[]).map(s=>s.name);
-      if(gi)names.unshift('💰 수입 +'+man(gi));
-      if(!sp&&!gi&&!names.length&&d!==upto)continue;
-      h+=`<div class="row" style="padding:6px 0;border-bottom:1px solid #eef1f5;font-size:14px"><b style="width:44px">${d}일</b><span class="muted" style="flex:1;font-size:12px;line-height:1.3">${esc(names.join(', '))}</span><b style="width:70px;text-align:right">${short(sp)||'-'}</b><b style="width:78px;text-align:right" class="${run<0?'red':''}">${man(run)}</b></div>`;
+    const G='color:#9aa3b2';
+    for(let d=1;d<=n;d++){
+      const fut=d>upto, sp=dayOut(d), gi=dayIn(d);run+=gi-sp;
+      const parts=[];
+      if(gi)parts.push(`<span class="green">💰 수입 +${man(gi)}</span>`);
+      (byDay[d]||[]).forEach(s=>{
+        if(isPaid(month,s.id))parts.push(`${esc(s.name)} ✓`);
+        else{parts.push(`<span style="${G}">${esc(s.name)}${s.amount?' '+man(s.amount):''}${fut?'':' (안 냄)'}</span>`)}
+      });
+      o.filter(t=>+t.date.slice(8)===d&&!t.sch).forEach(t=>parts.push(`${esc(t.memo||t.cat)} ${man(t.amount)}`));
+      // 예정: 아직 안 낸 일정 금액 (오늘 이후만 예상 잔액에 반영)
+      let plan=0;
+      if(fut)(byDay[d]||[]).forEach(s=>{if(!isPaid(month,s.id)&&s.amount)plan+=s.kind==='in'?-s.amount:s.amount});
+      run-=plan;
+      if(!parts.length&&d!==upto)continue;
+      const today=isCur&&d===td;
+      h+=`<div class="row" style="padding:6px ${today?'6px':'0'};border-bottom:1px solid #eef1f5;font-size:14px;${today?'background:#fff7ed;border-radius:8px':''}">
+        <b style="width:40px;${fut&&!sp?G:''}">${d}일${today?'<br><span class="orange" style="font-size:11px">오늘</span>':''}</b>
+        <span style="flex:1;font-size:12.5px;line-height:1.35;color:var(--text)">${parts.join(', ')||'<span class="muted">-</span>'}</span>
+        <b style="width:66px;text-align:right">${sp?short(sp):plan>0?`<span style="${G}">${short(plan)}</span>`:plan<0?`<span style="${G}">+${short(-plan)}</span>`:'-'}</b>
+        <b style="width:74px;text-align:right;${fut?G:''}" class="${!fut&&run<0?'red':''}">${man(run)}</b></div>`;
     }
-    h+=`</div>`;
+    h+=`<div class="row" style="padding-top:8px"><b>${fut0(upto,n)?'말일 예상 잔액':'말일 잔액'}</b><b style="font-size:17px" class="${run<0?'red':'green'}">${won(run)}</b></div></div>`;
   }
   return h;
 }
