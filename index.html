@@ -363,11 +363,20 @@ function schRow(s,m,showDay){
   const p=isPaid(m,s.id), late=isLate(s,m);
   const txs=S.tx.filter(t=>pids(m,s.id).includes(t.id));
   let h=`<div class="sch ${p?'paid':''}"><div class="top"><div><span class="nm">${showDay?Number(m.slice(5))+'/'+schDay(s,m)+' ':''}${esc(s.name)}</span><span class="tag ${s.kind}">${KIND[s.kind]}</span></div>`;
+  if(schEdit===s.id){
+    const one=p&&s.kind!=='card'&&txs.length===1;
+    h+=`</div><div style="background:#fff7ed;border:2px solid var(--orange);border-radius:12px;padding:10px;margin-top:8px">
+      <div class="grid2"><div><label class="l" style="margin-top:0">날짜 (매달 며칠)</label><input id="qeday" inputmode="numeric" value="${s.day}"></div>
+      <div><label class="l" style="margin-top:0">금액</label><input id="qeamt" inputmode="numeric" value="${fmt(one?txs[0].amount:s.amount)}" ${p&&!one?'disabled':''}></div></div>
+      <div class="muted" style="font-size:13px;margin-top:6px">${one?'이미 낸 기록 금액·날짜도 같이 고쳐져요.':p?'카드값 금액은 ↺로 취소한 뒤 다시 적어 주세요. 날짜만 고칠 수 있어요.':'다음부터 이 금액이 기본으로 나와요.'}</div>
+      <div class="grid2" style="margin-top:8px"><button class="btn ghost" data-qecancel="1" style="margin:0">취소</button><button class="btn" data-qesave="${s.id}" style="margin:0">수정 저장</button></div></div>`;
+    return h+`</div>`;
+  }
   if(p){
-    h+=`<div style="display:flex;align-items:center"><b class="green">✓ ${won(sum(txs))}</b><button class="x" data-unpay="${s.id}" title="취소">↺</button></div></div>`;
+    h+=`<div style="display:flex;align-items:center"><b class="green">✓ ${won(sum(txs))}</b><button class="x" data-qedit="${s.id}" title="고치기">✏️</button><button class="x" data-unpay="${s.id}" title="취소">↺</button></div></div>`;
     if(s.kind==='card'&&txs.length)h+=`<div class="muted" style="margin-top:4px">${txs.map(t=>esc(t.cat)+' '+man(t.amount)).join(' · ')}</div>`;
   }else{
-    h+=`<b class="${late?'red':'muted'}">${late?'아직 체크 안 함':'예정'}</b></div>`;
+    h+=`<div style="display:flex;align-items:center"><b class="${late?'red':'muted'}">${late?'아직 체크 안 함':'예정'}</b><button class="x" data-qedit="${s.id}" title="고치기">✏️</button></div></div>`;
     if(s.kind==='card'){
       const rec=cardRecorded(s,m);
       h+=`<div style="background:#f7f8fb;border-radius:12px;padding:10px;margin-top:8px" data-rec="${s.id}" data-recv="${rec}">
@@ -402,7 +411,23 @@ function bindSch(m){
     toast(s.name+' 적었어요');render();
   });
   $$('[data-unpay]').forEach(b=>b.onclick=()=>{if(confirm('체크를 취소할까요? (가계부 기록도 같이 지워져요)')){unpay(m,b.dataset.unpay);render()}});
+  // ✏️ 매달 나가는 날짜 바로 고치기 (날짜·금액, 낸 기록도 함께)
+  $$('[data-qedit]').forEach(b=>b.onclick=()=>{schEdit=b.dataset.qedit;render()});
+  $$('[data-qecancel]').forEach(b=>b.onclick=()=>{schEdit=null;render()});
+  const qa=$('#qeamt');if(qa)qa.oninput=()=>{qa.value=fmt(num(qa.value))};
+  $$('[data-qesave]').forEach(b=>b.onclick=()=>{
+    const s=S.schedule.find(x=>x.id===b.dataset.qesave);if(!s)return;
+    const d=Math.round(num($('#qeday').value));if(d<1||d>31)return toast('날짜는 1~31 사이로 넣어 주세요');
+    const a=num($('#qeamt').value);
+    const txs=S.tx.filter(t=>pids(m,s.id).includes(t.id)), one=isPaid(m,s.id)&&s.kind!=='card'&&txs.length===1;
+    s.day=d;
+    if(!$('#qeamt').disabled){if(!a)return toast('금액을 넣어 주세요');s.amount=a}
+    if(one){txs[0].amount=a;txs[0].date=m+'-'+pad(Math.min(d,lastDay(m)))}
+    else if(isPaid(m,s.id))txs.forEach(t=>t.date=m+'-'+pad(Math.min(d,lastDay(m))));
+    schEdit=null;selDay=Math.min(d,lastDay(m));save();toast(s.name+' 고쳤어요');render();
+  });
 }
+let schEdit=null;
 
 function toast(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove('show'),1800)}
 
