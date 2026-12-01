@@ -354,6 +354,33 @@ function unpay(m,id){
   if(!isPaid(m,id))return;
   const ids=pids(m,id);S.tx=S.tx.filter(t=>!ids.includes(t.id));delete S.paid[m][id];save();
 }
+// ---- 적립 현황: 시작한 달부터 몇 회차·누적액 ----
+// tracker = {id,name,start:'YYYY-MM',amount,acc,total,sch(매달 나가는 날짜 id)}
+const trSch=t=>S.schedule.find(x=>x.id===t.sch);
+const mDiff=(a,b)=>(+b.slice(0,4)-+a.slice(0,4))*12+(+b.slice(5)-+a.slice(5));
+function trStat(t,m){
+  const fm=firstMonth(), txAmt=x=>sum(S.tx.filter(tx=>pids(x,t.sch).includes(tx.id)));
+  let cum=0,cnt=0;
+  for(let x=t.start,g=0;x<=m&&g<600;x=shiftM(x,1),g++){
+    if(x<fm){cum+=t.amount;cnt++}          // 앱 시작 전 달은 넣은 것으로
+    else if(isPaid(x,t.sch)){cum+=txAmt(x);cnt++}
+  }
+  const paidNow=isPaid(m,t.sch), sc=trSch(t);
+  return {cum,cnt,round:mDiff(t.start,m)+1,paidNow,nowAmt:paidNow?txAmt(m):((sc&&sc.amount)||t.amount),day:sc?sc.day:null};
+}
+function trackerCard(m){
+  const L=S.trackers||[], mm=Number(m.slice(5));
+  let h=`<div class="card" style="border-left:6px solid var(--green)"><h2>📈 적립 현황</h2>`;
+  if(!L.length)return h+`<div class="muted">설정 → <b>📈 적립 현황</b>에서 추가하면 몇 회차인지, 지금까지 얼마 모였는지 여기 보여요.</div></div>`;
+  L.forEach(t=>{const r=trStat(t,m);
+    h+=`<div style="padding:9px 0;border-bottom:1px solid #eef1f5">
+      <div class="row"><b style="font-size:17px;color:${accColor(t.acc)}">💰 ${esc(t.name)}</b><b style="font-size:17px">${r.round>0?r.round+'회차':'시작 전'}${t.total?` <span class="muted" style="font-size:14px">/ ${t.total}회</span>`:''}</b></div>
+      <div class="row" style="margin-top:4px"><span>${mm}월 입금 ${r.round<1?'-':r.paidNow?`<b class="green">${won(r.nowAmt)} ✓</b>`:`<b class="muted">${won(r.nowAmt)} (${r.day?r.day+'일 ':''}예정)</b>`}</span><span>누적 <b class="green" style="font-size:18px">${won(r.cum)}</b></span></div>
+      <div class="muted" style="font-size:13px;margin-top:2px">${t.start.slice(0,4)}년 ${Number(t.start.slice(5))}월 시작 · 지금까지 ${r.cnt}번 넣음${t.total?` · 남은 ${Math.max(0,t.total-r.cnt)}회`:''}</div>
+      ${t.total?`<div class="bar" style="margin:5px 0 0;height:8px"><i style="width:${Math.min(100,r.cnt/t.total*100)}%;background:var(--green)"></i></div>`:''}</div>`;
+  });
+  return h+`<div class="muted" style="font-size:12px;margin-top:6px">달력에서 '냈어요'를 누르면 회차·누적이 올라가요 · 앱 시작 전 달은 넣은 것으로 계산</div></div>`;
+}
 const fmt=n=>n?n.toLocaleString('ko-KR'):'';
 // 카드값 날 기준 지난달에 매일 입력으로 이미 적은 이 카드 사용액 (두 번 세지 않으려고)
 const cardRecorded=(s,m)=>sum(S.tx.filter(t=>t.type==='out'&&t.pay===s.id&&mk(t.date)===shiftM(m,-1)));
@@ -427,7 +454,7 @@ function bindSch(m){
     schEdit=null;selDay=Math.min(d,lastDay(m));save();toast(s.name+' 고쳤어요');render();
   });
 }
-let schEdit=null;
+let schEdit=null, trEdit=null;
 
 function toast(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove('show'),1800)}
 
@@ -602,6 +629,7 @@ function calView(){
   let h='';
   if(!S.schedule.length&&!S.tx.length)h+=`<div class="notice"><b>처음 오셨나요?</b><br>① <b>설정 → 백업</b> 칸에 '내 일정' 글을 붙여 넣고 <b>되살리기</b>를 누르면 납부 날짜가 한 번에 들어가요.<br>② <b>설정 → 통장별 한 달 예산</b>에서 실제 금액으로 바꿔 주세요.</div>`;
   h+=prevCard(month);
+  h+=trackerCard(month);
   // 1) 목표 대비 잔액
   h+=`<div class="card" style="border:3px solid var(--navy)"><h2>${mm}월 남은 돈</h2>
     <div class="grid2" style="grid-template-columns:1fr 1fr 1fr;text-align:center">
@@ -765,6 +793,15 @@ function setView(){
   });
   h+=`<div class="row"><b>합계</b><b id="budSum">${won(totalBudget())}</b></div><button class="btn navy" id="saveBud">예산 저장</button></div>`;
   h+=`<div class="card"><h2>이월</h2><label style="display:flex;align-items:center;gap:10px;font-weight:800"><input type="checkbox" id="carryOn" style="width:24px;height:24px" ${S.carryOn===false?'':'checked'}> 지난달 남은 돈·넘친 돈을 다음 달로 넘기기</label><div class="muted" style="margin-top:6px">끄면 매달 목표 금액으로 새로 시작해요.</div></div>`;
+  {const T=S.trackers||[], e=T.find(t=>t.id===trEdit), es=e?trSch(e):null;
+   h+=`<div class="card" id="trCard"><h2>📈 적립 현황 (회차·누적)</h2><div class="muted">매달 넣는 적금·곗돈 같은 것을 넣으면 한눈에 화면에 몇 회차인지, 지금까지 얼마 모였는지 보여요.</div><div class="list">`;
+   T.forEach(t=>{const sc=trSch(t);h+=`<div class="it"><div><div class="t" style="color:${accColor(t.acc)}">${esc(t.name)}</div><div class="s">${t.start.slice(0,4)}년 ${Number(t.start.slice(5))}월 시작 · 매달 ${sc?sc.day+'일':''} ${man(t.amount)}${t.total?` · 총 ${t.total}회`:''}</div></div><div style="display:flex;align-items:center"><button class="x" data-tedit="${t.id}" title="고치기">✏️</button><button class="x" data-tdel="${t.id}">✕</button></div></div>`});
+   h+=`</div><div style="border-top:2px solid var(--line);margin-top:10px;padding-top:6px"><b style="color:var(--navy)">${e?'✏️ 고치는 중':'새로 추가'}</b>
+    <div class="grid2"><div><label class="l">이름</label><input id="tname" value="${e?esc(e.name):''}" placeholder="예: ○○적금"></div><div><label class="l">시작한 달 (1회차)</label><input id="tstart" type="month" value="${e?e.start:'2026-11'}"></div></div>
+    <div class="grid2"><div><label class="l">매달 금액</label><input id="tamt" inputmode="numeric" value="${e?fmt(e.amount):''}" placeholder="예: 100,000"></div><div><label class="l">매달 며칠</label><input id="tday" inputmode="numeric" value="${es?es.day:''}" placeholder="예: 10"></div></div>
+    <div class="grid2"><div><label class="l">어느 통장</label><select id="tacc">${S.accounts.map(a=>`<option value="${a.id}" ${(e?e.acc:'save')===a.id?'selected':''}>${esc(a.name)}</option>`).join('')}</select></div><div><label class="l">총 회차 (모르면 비워 두기)</label><input id="ttotal" inputmode="numeric" value="${e&&e.total?e.total:''}" placeholder="예: 12"></div></div>
+    ${e?'':`<label class="l">매달 나가는 날짜와 연결</label><select id="tlink"><option value="new">새로 만들기 (달력에 자동 추가)</option>${[...S.schedule].filter(s=>s.kind!=='card').sort((a,b)=>a.day-b.day).map(s=>`<option value="${s.id}">이미 있는 것: ${s.day}일 ${esc(s.name)}</option>`).join('')}</select>`}
+    ${e?`<div class="grid2" style="margin-top:12px"><button class="btn ghost" id="tcancel" style="margin:0">취소</button><button class="btn" id="tsave" style="margin:0">수정 저장</button></div>`:`<button class="btn ghost" id="tsave">적립 현황 추가</button>`}</div></div>`;}
   h+=`<div class="card"><h2>매달 나가는 날짜</h2><div class="muted">달력과 '챙길 납부'에 나와요. 금액을 비워 두면 낼 때 넣으면 되고, 한 번 넣으면 다음 달부터 기억해요.</div><div class="list">`;
   [...S.schedule].sort((a,b)=>a.day-b.day).forEach(s=>h+=s.id===editSch?schEditForm(s):`<div class="it"><div><div class="t">${s.day}일 ${esc(s.name)}<span class="tag ${s.kind}">${KIND[s.kind]}</span></div><div class="s">${s.kind!=='card'?accName(s.acc,'통장')+' · '+esc(s.cat):'나눠 적기: '+ensureSplit(s).splits.map(p=>esc(p.cat)).join(', ')+' / 나머지 '+esc(s.rest.cat)}</div></div><div style="display:flex;align-items:center"><b>${s.amount?man(s.amount):'-'}</b><button class="x" data-sedit="${s.id}" title="고치기">✏️</button><button class="x" data-sdel="${s.id}">✕</button></div></div>`);
   h+=`</div><div style="border-top:2px solid var(--line);margin-top:10px;padding-top:6px"><b style="color:var(--navy)">새로 추가</b>
@@ -882,6 +919,31 @@ const bind={
         editSch=null;save();toast(day+'일 '+name+' 고쳤어요');render();
       };
     }
+    // 적립 현황
+    ['#tamt','#tday','#ttotal'].forEach(q=>{const i=$(q);if(i)i.oninput=()=>{const n=num(i.value);i.value=q==='#tamt'?fmt(n):(n||'')}});
+    $$('[data-tedit]').forEach(b=>b.onclick=()=>{trEdit=b.dataset.tedit;render();$('#trCard').scrollIntoView({block:'start'})});
+    if($('#tcancel'))$('#tcancel').onclick=()=>{trEdit=null;render()};
+    $$('[data-tdel]').forEach(b=>b.onclick=()=>{if(confirm('적립 현황에서 뺄까요? (매달 나가는 날짜와 기록은 남아요)')){S.trackers=S.trackers.filter(t=>t.id!==b.dataset.tdel);save();render()}});
+    $('#tsave').onclick=()=>{
+      const name=$('#tname').value.trim(), start=$('#tstart').value, amount=num($('#tamt').value), day=num($('#tday').value), acc=$('#tacc').value, total=num($('#ttotal').value)||0;
+      if(!name)return toast('이름을 넣어 주세요');
+      if(!/^\d{4}-\d{2}$/.test(start))return toast('시작한 달을 골라 주세요');
+      if(!amount)return toast('매달 금액을 넣어 주세요');
+      if(!day||day>31)return toast('매달 며칠인지 1~31로 넣어 주세요');
+      S.trackers=S.trackers||[];
+      const cat=accBy(acc).cats[0]||'기타';
+      if(trEdit){
+        const t=S.trackers.find(x=>x.id===trEdit);Object.assign(t,{name,start,amount,acc,total});
+        const sc=trSch(t);if(sc)Object.assign(sc,{name,day,amount,acc,cat:accBy(acc).cats.includes(sc.cat)?sc.cat:cat});
+        trEdit=null;save();toast(name+' 고쳤어요');
+      }else{
+        let sid=$('#tlink').value;
+        if(sid==='new'){sid=uid();S.schedule.push({id:sid,day,name,kind:'save',acc,cat,amount})}
+        else{const sc=S.schedule.find(x=>x.id===sid);Object.assign(sc,{day,amount})}
+        S.trackers.push({id:uid(),name,start,amount,acc,total,sch:sid});save();toast(name+' 추가했어요 · 한눈에에서 보여요');
+      }
+      render();
+    };
     $$('[data-sdel]').forEach(b=>b.onclick=()=>{if(confirm('이 날짜를 뺄까요? (이미 적힌 기록은 남아요)')){S.schedule=S.schedule.filter(s=>s.id!==b.dataset.sdel);save();render()}});
     $('#bcopy').onclick=async()=>{const txt='우리집가계부백업:'+JSON.stringify(S);try{await navigator.clipboard.writeText(txt);toast('복사했어요. 카톡에 붙여 넣으세요')}catch(e){$('#btext').value=txt;$('#btext').select();toast('아래 칸 글을 길게 눌러 복사하세요')}};
     $('#mmerge').onclick=()=>{
