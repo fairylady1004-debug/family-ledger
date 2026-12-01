@@ -283,6 +283,8 @@ function mergeOps(d,ops){
 let S;
 try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
 if(!S){S=defaults();save()}else{S=migrate(S);save()}
+// 시작한 날을 꼭 기억 (그다음 달부터 이월이 계산됨)
+if(!S.startDate){S.startDate=todayStr();save()}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
 
 let month=mk(todayStr());
@@ -530,6 +532,7 @@ function prevCard(m){
   const p=shiftM(m,-1), pm=Number(p.slice(5)), started=m>firstMonth();
   const hasPrev=S.tx.some(t=>mk(t.date)===p);
   let h=`<div class="card" style="border-left:6px solid var(--orange)"><h2>📌 ${pm}월에서 넘어온 것</h2>`;
+  if(m===firstMonth())h+=`<div class="notice" style="margin:0 0 6px">🚀 <b>${Number(m.slice(5))}월이 첫 시작</b>이라 넘어온 돈은 0원이에요. 1일에 통장에 들어온 돈을 <b>입력 → 수입</b>에 정확히 적어 주세요. <b>${Number(shiftM(m,1).slice(5))}월부터</b> 이번 달에 남은 돈이 이월금으로 여기에 표시돼요.</div>`;
   if(started&&S.carryOn!==false){
     const ct=moneyCarry(m);
     h+=`<div class="row"><span style="font-weight:800">지난달 남은 돈 (이월)</span><button class="chip" data-mcarry="1" style="font-size:18px;font-weight:900;padding:4px 12px"><span class="${ct<0?'red':'green'}">${sgn(ct)}</span> ✏️</button></div>
