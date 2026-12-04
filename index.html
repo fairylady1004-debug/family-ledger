@@ -153,7 +153,7 @@ const CARD_SPLIT={
 };
 // 통장(봉투) 목록 — color: 화면에서 통장마다 다른 색, flex: 하루 쓸 돈을 계산할 통장
 const ACCOUNTS=[
-  {id:'life',name:'생활비',budget:800000,color:'#1d4ed8',flex:1,cats:['생활용품','관리비','공과금','교육비','기부','기타']},
+  {id:'life',name:'생활비',budget:800000,color:'#1d4ed8',flex:1,cats:['생활용품','관리비','공과금','병원비','교육비','업무비','교통비','기부','기타']},
   {id:'food',name:'식비',budget:1000000,color:'#ea580c',flex:1,cats:['장보기','외식·배달','간식·카페']},
   {id:'club',name:'모임회비',budget:150000,color:'#9333ea',flex:1,cats:['모임회비','사회생활']},
   {id:'phone',name:'통신비',budget:120000,color:'#0891b2',cats:['통신비']},
@@ -285,11 +285,15 @@ try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
 if(!S){S=defaults();save()}else{S=migrate(S);save()}
 // 시작한 날을 꼭 기억 (그다음 달부터 이월이 계산됨)
 if(!S.startDate){S.startDate=todayStr();save()}
+// 2026-12-04 사용자 요청: 생활비에 병원비·교육비·업무비·교통비 (한 번만 넣음, 나중에 설정에서 빼도 다시 안 생김)
+if(!S.cats1204){const life=S.accounts.find(a=>a.id==='life');
+  if(life)['병원비','교육비','업무비','교통비'].forEach(c=>{if(!life.cats.includes(c)){const i=life.cats.indexOf('기타');life.cats.splice(i<0?life.cats.length:i,0,c)}});
+  S.cats1204=1;save()}
 // 2026-12-01 사용자: 추가한 것은 빌려준 돈 상환 체크용 → 받을 돈으로
 (S.trackers||[]).forEach(t=>{if(t.type)return;t.type='in';const sc=S.schedule.find(x=>x.id===t.sch);
   if(sc){sc.kind='in';sc.cat='상환';S.tx.forEach(x=>{if(x.sch===sc.id){x.type='in';x.cat='상환'}})}save()});
 // 새 버전이 올라갔으면 한 번 새로 불러오기 (폰에 예전 화면이 남아 있지 않게)
-const APP_VER='2026-12-01-flow';
+const APP_VER='2026-12-04-dup';
 (async()=>{try{const r=await fetch(location.pathname,{cache:'reload'});const m=(await r.text()).match(/APP_VER='([^']+)'/);
   if(m&&m[1]!==APP_VER&&sessionStorage.getItem('verTried')!==m[1]){sessionStorage.setItem('verTried',m[1]);location.reload()}}catch(e){}})();
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
@@ -390,6 +394,39 @@ function trackerCard(m){
   });
   return h+`<div class="muted" style="font-size:12px;margin-top:6px">달력 그 날짜에서 '받았어요'를 누르면 회차·누적이 올라가요 · 앱 시작 전 달(11월)은 받은 것으로 계산</div></div>`;
 }
+// ---- 두 번 적기 막기: 매달 나가는 날짜와 금액이 같고 날짜가 5일 안쪽이면 같은 돈일 수 있음 ----
+const NEAR=5;
+const dupSch=(date,amount)=>{const m=mk(date),d=+date.slice(8);return S.schedule.filter(s=>s.kind!=='card'&&s.kind!=='in'&&s.amount===amount&&Math.abs(schDay(s,m)-d)<=NEAR)};
+const dupTx=(m,s,amount)=>S.tx.find(t=>!t.sch&&(t.type==='out'||t.type==='save')&&t.amount===amount&&mk(t.date)===m&&Math.abs(+t.date.slice(8)-schDay(s,m))<=NEAR);
+// 따로 적은 기록을 그 납부로 연결 (기록은 하나만 남음)
+function linkTx(m,s,t){
+  Object.assign(t,{sch:s.id,type:s.kind==='save'?'save':'out',acc:s.acc,cat:s.cat,memo:t.memo&&t.memo!==s.name?s.name+' · '+t.memo:s.name});
+  S.paid[m]=S.paid[m]||{};S.paid[m][s.id]=[t.id];save();
+}
+// 이미 두 번 들어간 것 찾기: 납부 체크된 기록 + 따로 적은 같은 금액 기록
+function findDups(m){
+  const out=[];
+  S.schedule.forEach(s=>{
+    if(s.kind==='card'||s.kind==='in'||!isPaid(m,s.id))return;
+    const ids=pids(m,s.id);if(ids.length!==1)return;
+    const t1=S.tx.find(t=>t.id===ids[0]);if(!t1)return;
+    const t2=dupTx(m,s,t1.amount);if(!t2)return;
+    if((S.dupOk||[]).includes(t1.id+'|'+t2.id))return;
+    out.push({s,t1,t2});
+  });
+  return out;
+}
+function dupCard(m){
+  const L=findDups(m);if(!L.length)return '';
+  let h=`<div class="card" style="border:3px solid var(--red)"><h2>⚠️ 두 번 적힌 것 같아요</h2><div class="muted" style="margin-bottom:6px">같은 돈이면 <b>하나로 합치기</b>를 누르세요. 따로 적은 기록이 그 납부로 연결되고, 지출은 한 번만 잡혀요.</div>`;
+  L.forEach(({s,t1,t2})=>{
+    h+=`<div style="background:#fdf2f2;border-radius:12px;padding:10px;margin-top:8px">
+      <div style="font-size:15px"><b>${+t2.date.slice(8)}일</b> 따로 적은 ${esc(t2.memo||t2.cat)} <b>${won(t2.amount)}</b></div>
+      <div style="font-size:15px">↔ <b>${schDay(s,m)}일</b> ${esc(s.name)} 납부 <b>${won(t1.amount)}</b></div>
+      <div class="grid2" style="margin-top:8px"><button class="btn ghost" data-dok="${t1.id}|${t2.id}" style="margin:0">서로 달라요</button><button class="btn" data-dmerge="${s.id}|${t1.id}|${t2.id}" style="margin:0">하나로 합치기</button></div></div>`;
+  });
+  return h+`</div>`;
+}
 const fmt=n=>n?n.toLocaleString('ko-KR'):'';
 // 카드값 날 기준 지난달에 매일 입력으로 이미 적은 이 카드 사용액 (두 번 세지 않으려고)
 const cardRecorded=(s,m)=>sum(S.tx.filter(t=>t.type==='out'&&t.pay===s.id&&mk(t.date)===shiftM(m,-1)));
@@ -442,6 +479,10 @@ function bindSch(m){
       pay(m,id,parts,r.tot);
     }else{
       const a=num($(`[data-pamt="${id}"]`).value);if(!a)return toast('금액을 넣어 주세요');
+      const c=s.kind!=='in'&&dupTx(m,s,a);
+      if(c&&confirm(`${+c.date.slice(8)}일에 따로 적은 '${c.memo||c.cat}' ${won(a)}과 같은 돈인가요?\n\n맞으면 [확인] → 그 기록을 ${s.name} 납부로 연결해요 (두 번 안 세요)\n다른 돈이면 [취소] → 따로 적어요`)){
+        linkTx(m,s,c);if(!s.amount)s.amount=a;save();toast(s.name+' 낸 것으로 연결했어요');render();return;
+      }
       pay(m,id,[{acc:s.acc,cat:s.cat,amount:a}],a);
     }
     toast(s.name+(s.kind==='in'?' 받은 것으로 적었어요':' 적었어요'));render();
@@ -638,6 +679,7 @@ function calView(){
 
   let h='';
   if(!S.schedule.length&&!S.tx.length)h+=`<div class="notice"><b>처음 오셨나요?</b><br>① <b>설정 → 백업</b> 칸에 '내 일정' 글을 붙여 넣고 <b>되살리기</b>를 누르면 납부 날짜가 한 번에 들어가요.<br>② <b>설정 → 통장별 한 달 예산</b>에서 실제 금액으로 바꿔 주세요.</div>`;
+  h+=dupCard(month);
   h+=trackerCard(month);
   h+=prevCard(month);
   // 1) 목표 대비 잔액
@@ -872,6 +914,11 @@ const bind={
       if(v===null)return;const n=Number(String(v).replace(/[^0-9-]/g,''))||0;
       S.moneyFix=S.moneyFix||{};S.moneyFix[month]=n;save();toast('이월금을 고쳤어요');render();
     });
+    $$('[data-dmerge]').forEach(b=>b.onclick=()=>{
+      const [sid,t1,t2]=b.dataset.dmerge.split('|'), sc=S.schedule.find(x=>x.id===sid), t=S.tx.find(x=>x.id===t2);if(!sc||!t)return;
+      S.tx=S.tx.filter(x=>x.id!==t1);linkTx(month,sc,t);toast('하나로 합쳤어요');render();
+    });
+    $$('[data-dok]').forEach(b=>b.onclick=()=>{S.dupOk=S.dupOk||[];S.dupOk.push(b.dataset.dok);save();toast('따로 둘게요');render()});
     if($('#goTr'))$('#goTr').onclick=()=>{tab='set';render();$('#trCard').scrollIntoView({block:'start'});$('#tname').focus()};
     $('#addOnDay').onclick=()=>{F.type='out';F.date=month+'-'+pad(selDay);tab='add';window.scrollTo(0,0);render()};
     bindSch(month);
@@ -897,6 +944,16 @@ const bind={
         save();toast('고쳤어요');
         const back=F.back||'home';F={type:'out',acc:F.acc,cat:F.cat,amount:'',date:'',memo:'',pay:F.pay};
         tab=back;if(mk(t?t.date:month)!==month)month=mk(t.date);render();return;
+      }
+      if(F.type==='out'){
+        const c=dupSch(F.date,F.amount)[0], m=mk(F.date);
+        if(c&&isPaid(m,c.id)){
+          if(confirm(`${schDay(c,m)}일 '${c.name}' ${won(c.amount)}은 이미 낸 것으로 체크돼 있어요.\n\n같은 돈이면 [확인] → 다시 저장하지 않아요 (두 번 안 세요)\n다른 돈이면 [취소] → 따로 저장해요`)){F.amount='';F.memo='';toast('이미 적혀 있어서 저장하지 않았어요');render();return}
+        }else if(c&&confirm(`${schDay(c,m)}일에 나갈 '${c.name}' ${won(c.amount)}과 같은 돈인가요?\n\n맞으면 [확인] → ${schDay(c,m)}일 ${c.name} 낸 것으로 처리해요 (한 번만 잡혀요)\n다른 돈이면 [취소] → 따로 저장해요`)){
+          pay(m,c.id,[{acc:c.acc,cat:c.cat,amount:F.amount}],F.amount);
+          const t=S.tx.find(x=>x.id===pids(m,c.id)[0]);if(t){t.date=F.date;t.pay=F.pay;if(F.memo)t.memo=c.name+' · '+F.memo}
+          save();toast(c.name+' 낸 것으로 처리했어요');F.amount='';F.memo='';if(m!==month)month=m;render();return;
+        }
       }
       const t={id:uid(),date:F.date,type:F.type,acc,cat:F.cat,amount:F.amount,memo:F.memo};
       if(F.type==='out')t.pay=F.pay; // 결제 수단은 다음 입력 때도 그대로 유지
