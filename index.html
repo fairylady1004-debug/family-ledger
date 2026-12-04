@@ -153,9 +153,9 @@ const CARD_SPLIT={
 };
 // 통장(봉투) 목록 — color: 화면에서 통장마다 다른 색, flex: 하루 쓸 돈을 계산할 통장
 const ACCOUNTS=[
-  {id:'life',name:'생활비',budget:800000,color:'#1d4ed8',flex:1,cats:['생활용품','관리비','공과금','기부','기타']},
+  {id:'life',name:'생활비',budget:800000,color:'#1d4ed8',flex:1,cats:['생활용품','관리비','공과금','기타']},
   {id:'food',name:'식비',budget:1000000,color:'#ea580c',flex:1,cats:['장보기','외식·배달','간식·카페']},
-  {id:'club',name:'모임회비',budget:150000,color:'#9333ea',flex:1,cats:['모임회비','사회생활']},
+  {id:'club',name:'모임회비',budget:150000,color:'#9333ea',flex:1,cats:['시댁회비','친정회비','친목회비','종친회비','사회생활']},
   {id:'phone',name:'통신비',budget:120000,color:'#0891b2',cats:['통신비']},
   {id:'ins',name:'보험료',budget:250000,color:'#831843',cats:['보험료']},
   {id:'cloth',name:'의류비',budget:200000,color:'#db2777',flex:1,cats:['내 옷','아이 옷','남편 옷']},
@@ -163,6 +163,7 @@ const ACCOUNTS=[
   {id:'trans',name:'교통비',budget:100000,color:'#4d7c0f',flex:1,cats:['교통비','주유비']},
   {id:'edu',name:'교육비',budget:200000,color:'#0d9488',flex:1,cats:['교육비']},
   {id:'work',name:'업무비',budget:100000,color:'#57534e',flex:1,cats:['업무비']},
+  {id:'give',name:'기부금',budget:50000,color:'#0ea5e9',cats:['기부금']},
   {id:'allowE',name:'E용돈',budget:150000,color:'#16a34a',cats:['E용돈']},
   {id:'allowS',name:'S용돈',budget:100000,color:'#65a30d',cats:['S용돈']},
   {id:'kid1',name:'자녀1용돈',budget:150000,color:'#c026d3',cats:['자녀1용돈']},
@@ -306,11 +307,28 @@ function fixAcc1204(d){
   d.acc1204=1;return d;
 }
 if(!S.acc1204){fixAcc1204(S);save()}
+// 2026-12-04 사용자 요청: 기부금 따로 통장, 모임회비 항목 = 시댁회비·친정회비·친목회비·종친회비
+function fixAcc1204b(d){
+  if(d.acc1204b)return d;
+  if(!d.accounts.some(a=>a.id==='give')){const i=d.accounts.findIndex(x=>x.id==='work');d.accounts.splice(i<0?d.accounts.length:i+1,0,clone(ACCOUNTS.find(x=>x.id==='give')))}
+  const life=d.accounts.find(a=>a.id==='life');if(life)life.cats=life.cats.filter(c=>c!=='기부'&&c!=='기부금');
+  const isGive=x=>x.acc==='life'&&(x.cat==='기부'||x.cat==='기부금');
+  (d.tx||[]).forEach(t=>{if(isGive(t)){t.acc='give';t.cat='기부금'}});
+  (d.schedule||[]).forEach(x=>{if(isGive(x)){x.acc='give';x.cat='기부금'}});
+  const club=d.accounts.find(a=>a.id==='club'), four=['시댁회비','친정회비','친목회비','종친회비'];
+  if(club){club.cats=[...four,...club.cats.filter(c=>!four.includes(c)&&c!=='모임회비')];if(!club.cats.includes('사회생활'))club.cats.push('사회생활')}
+  // 이름이 같은 일정·기록은 그 항목으로
+  const byName=n=>four.find(f=>String(n||'').replace(/\s/g,'').startsWith(f));
+  (d.schedule||[]).forEach(x=>{if(x.acc==='club'){const f=byName(x.name);if(f)x.cat=f}});
+  (d.tx||[]).forEach(t=>{if(t.acc!=='club')return;const sc=t.sch&&(d.schedule||[]).find(x=>x.id===t.sch);const f=sc?sc.cat:byName(t.memo);if(f&&four.includes(f))t.cat=f;else if(t.cat==='모임회비')t.cat='친목회비'});
+  d.acc1204b=1;return d;
+}
+if(!S.acc1204b){fixAcc1204b(S);save()}
 // 2026-12-01 사용자: 추가한 것은 빌려준 돈 상환 체크용 → 받을 돈으로
 (S.trackers||[]).forEach(t=>{if(t.type)return;t.type='in';const sc=S.schedule.find(x=>x.id===t.sch);
   if(sc){sc.kind='in';sc.cat='상환';S.tx.forEach(x=>{if(x.sch===sc.id){x.type='in';x.cat='상환'}})}save()});
 // 새 버전이 올라갔으면 한 번 새로 불러오기 (폰에 예전 화면이 남아 있지 않게)
-const APP_VER='2026-12-04-acc';
+const APP_VER='2026-12-04-give';
 (async()=>{try{const r=await fetch(location.pathname,{cache:'reload'});const m=(await r.text()).match(/APP_VER='([^']+)'/);
   if(m&&m[1]!==APP_VER&&sessionStorage.getItem('verTried')!==m[1]){sessionStorage.setItem('verTried',m[1]);location.reload()}}catch(e){}})();
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
@@ -1062,7 +1080,7 @@ const bind={
       alert(`완료!\n새로 더한 일정 ${r.add}건\n고친 일정 ${r.upd}건${r.skip?`\n이미 있어서 건너뛴 일정 ${r.skip}건`:''}`);
       tab='cal';render();
     };
-    $('#brestore').onclick=()=>{let t=$('#btext').value.trim();if(!t)return toast('백업 내용을 붙여 넣어 주세요');t=t.replace(/^우리집가계부백업:/,'');try{const d=JSON.parse(t);if(!d.accounts||!d.tx)throw 0;if(!confirm('지금 기록을 백업 내용으로 바꿀까요?'))return;if(!d.startDate)d.startDate=todayStr();S=fixAcc1204(migrate(d));save();toast('되살렸어요');tab='cal';render()}catch(e){toast('백업 내용이 올바르지 않아요')}};
+    $('#brestore').onclick=()=>{let t=$('#btext').value.trim();if(!t)return toast('백업 내용을 붙여 넣어 주세요');t=t.replace(/^우리집가계부백업:/,'');try{const d=JSON.parse(t);if(!d.accounts||!d.tx)throw 0;if(!confirm('지금 기록을 백업 내용으로 바꿀까요?'))return;if(!d.startDate)d.startDate=todayStr();S=fixAcc1204b(fixAcc1204(migrate(d)));save();toast('되살렸어요');tab='cal';render()}catch(e){toast('백업 내용이 올바르지 않아요')}};
   }
 };
 $('#nav').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(F.editId){F.editId=null;F.amount='';F.memo=''}editSch=null;tab=b.dataset.tab;window.scrollTo(0,0);render()};
