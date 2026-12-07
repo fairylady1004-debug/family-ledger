@@ -160,10 +160,13 @@ const ACCOUNTS=[
   {id:'ins',name:'보험료',budget:250000,color:'#831843',cats:['보험료']},
   {id:'cloth',name:'의류비',budget:200000,color:'#db2777',flex:1,cats:['내 옷','아이 옷','남편 옷']},
   {id:'hosp',name:'병원비',budget:100000,color:'#e11d48',flex:1,cats:['병원비','약값']},
-  {id:'trans',name:'교통비',budget:100000,color:'#4d7c0f',flex:1,cats:['교통비','주유비']},
+  {id:'trans',name:'교통비',budget:100000,color:'#4d7c0f',flex:1,cats:['교통비']},
+  {id:'fuel',name:'주유비',budget:100000,color:'#ca8a04',flex:1,cats:['주유비']},
   {id:'edu',name:'교육비',budget:200000,color:'#0d9488',flex:1,cats:['교육비']},
   {id:'work',name:'업무비',budget:100000,color:'#57534e',flex:1,cats:['업무비']},
   {id:'give',name:'기부금',budget:50000,color:'#0ea5e9',cats:['기부금']},
+  {id:'card',name:'카드값',budget:300000,color:'#6b21a8',cats:['카드값']},
+  {id:'cardE',name:'E카드값',budget:200000,color:'#a21caf',cats:['E카드값']},
   {id:'allowE',name:'E용돈',budget:150000,color:'#16a34a',cats:['E용돈']},
   {id:'allowS',name:'S용돈',budget:100000,color:'#65a30d',cats:['S용돈']},
   {id:'kid1',name:'자녀1용돈',budget:150000,color:'#c026d3',cats:['자녀1용돈']},
@@ -324,11 +327,22 @@ function fixAcc1204b(d){
   d.acc1204b=1;return d;
 }
 if(!S.acc1204b){fixAcc1204b(S);save()}
+// 2026-12-07 사용자 요청: 카드값·E카드값·주유비를 따로 (주유비는 교통비에서 빼서)
+function fixAcc1207(d){
+  if(d.acc1207)return d;
+  const add=(id,afterId)=>{if(d.accounts.some(a=>a.id===id))return;const i=d.accounts.findIndex(x=>x.id===afterId);d.accounts.splice(i<0?d.accounts.length:i+1,0,clone(ACCOUNTS.find(x=>x.id===id)))};
+  add('fuel','trans');add('card','give');add('cardE','card');
+  const tr=d.accounts.find(a=>a.id==='trans');if(tr)tr.cats=tr.cats.filter(c=>c!=='주유비');
+  (d.tx||[]).forEach(t=>{if(t.acc==='trans'&&t.cat==='주유비')t.acc='fuel'});
+  (d.schedule||[]).forEach(x=>{if(x.acc==='trans'&&x.cat==='주유비')x.acc='fuel'});
+  d.acc1207=1;return d;
+}
+if(!S.acc1207){fixAcc1207(S);save()}
 // 2026-12-01 사용자: 추가한 것은 빌려준 돈 상환 체크용 → 받을 돈으로
 (S.trackers||[]).forEach(t=>{if(t.type)return;t.type='in';const sc=S.schedule.find(x=>x.id===t.sch);
   if(sc){sc.kind='in';sc.cat='상환';S.tx.forEach(x=>{if(x.sch===sc.id){x.type='in';x.cat='상환'}})}save()});
 // 새 버전이 올라갔으면 한 번 새로 불러오기 (폰에 예전 화면이 남아 있지 않게)
-const APP_VER='2026-12-04-give';
+const APP_VER='2026-12-07-card';
 (async()=>{try{const r=await fetch(location.pathname,{cache:'reload'});const m=(await r.text()).match(/APP_VER='([^']+)'/);
   if(m&&m[1]!==APP_VER&&sessionStorage.getItem('verTried')!==m[1]){sessionStorage.setItem('verTried',m[1]);location.reload()}}catch(e){}})();
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
@@ -650,6 +664,8 @@ function addView(){
     else h+=`<label class="l">어느 통장에 보탤까요?</label><div class="chips">${accChips()}</div>`;
   }else{
     h+=`<label class="l">어느 통장?</label><div class="chips">${accChips()}</div>`;
+    if(F.acc==='card'||F.acc==='cardE'){const pm=shiftM(mk(F.date||todayStr()),-1), rec=sum(S.tx.filter(t=>t.type==='out'&&isCardPay(t)&&mk(t.date)===pm));
+      h+=`<div class="notice" style="margin:4px 0 10px">💳 <b>두 번 세지 않게</b> — ${Number(pm.slice(5))}월에 신용카드로 매일 적은 돈이 <b class="orange">${won(rec)}</b> 있어요. 카드값을 여기 적을 땐 <b>이 금액을 빼고 남은 것만</b> 적어 주세요.${cardList().length?'<br>현대·농협처럼 달력에 있는 카드는 달력에서 \'냈어요\'로 적으면 자동으로 빼 줘요.':''}</div>`;}
     h+=`<label class="l">무엇에?</label><div class="chips">${a.cats.map(c=>`<button class="chip" data-cat="${esc(c)}" style="border-color:${a.color};${F.cat===c?`background:${a.color};color:#fff`:`color:${a.color}`}">${esc(c)}</button>`).join('')}</div>`;
     const card=isCardPay({pay:F.pay});
     if(F.type!=='save')h+=`<label class="l">어떻게 냈어요?</label><div class="seg" style="margin:6px 0 10px"><button data-paym="cash" class="${card?'':'on'}">💵 현금·체크</button><button data-paym="card" class="${card?'on':''}">💳 신용카드</button></div>`;
@@ -1080,7 +1096,7 @@ const bind={
       alert(`완료!\n새로 더한 일정 ${r.add}건\n고친 일정 ${r.upd}건${r.skip?`\n이미 있어서 건너뛴 일정 ${r.skip}건`:''}`);
       tab='cal';render();
     };
-    $('#brestore').onclick=()=>{let t=$('#btext').value.trim();if(!t)return toast('백업 내용을 붙여 넣어 주세요');t=t.replace(/^우리집가계부백업:/,'');try{const d=JSON.parse(t);if(!d.accounts||!d.tx)throw 0;if(!confirm('지금 기록을 백업 내용으로 바꿀까요?'))return;if(!d.startDate)d.startDate=todayStr();S=fixAcc1204b(fixAcc1204(migrate(d)));save();toast('되살렸어요');tab='cal';render()}catch(e){toast('백업 내용이 올바르지 않아요')}};
+    $('#brestore').onclick=()=>{let t=$('#btext').value.trim();if(!t)return toast('백업 내용을 붙여 넣어 주세요');t=t.replace(/^우리집가계부백업:/,'');try{const d=JSON.parse(t);if(!d.accounts||!d.tx)throw 0;if(!confirm('지금 기록을 백업 내용으로 바꿀까요?'))return;if(!d.startDate)d.startDate=todayStr();S=fixAcc1207(fixAcc1204b(fixAcc1204(migrate(d))));save();toast('되살렸어요');tab='cal';render()}catch(e){toast('백업 내용이 올바르지 않아요')}};
   }
 };
 $('#nav').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(F.editId){F.editId=null;F.amount='';F.memo=''}editSch=null;tab=b.dataset.tab;window.scrollTo(0,0);render()};
